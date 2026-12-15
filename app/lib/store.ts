@@ -24,6 +24,22 @@ export async function kvSet(key: string, value: unknown, opts?: { ex?: number })
   `)
 }
 
+// Atomically increments a numeric counter, refusing once it would reach `limit`.
+// Returns true when the increment was allowed. expiresAt keeps goal_kv from accumulating dead rows.
+export async function kvTryIncrement(key: string, limit: number, exSeconds: number): Promise<boolean> {
+  const rows = await select<{ n: number }>(sql`
+    INSERT INTO goal_kv (key, value, expires_at, updated_at)
+    VALUES (${key}, '1'::jsonb, now() + make_interval(secs => ${exSeconds}), now())
+    ON CONFLICT (key) DO UPDATE
+      SET value = ((goal_kv.value #>> '{}')::int + 1)::jsonb,
+          expires_at = now() + make_interval(secs => ${exSeconds}),
+          updated_at = now()
+      WHERE (goal_kv.value #>> '{}')::int < ${limit}
+    RETURNING (goal_kv.value #>> '{}')::int AS n
+  `)
+  return rows.length > 0
+}
+
 export async function kvDel(key: string) {
   await db.deleteMany(goalKv, { where: { key } })
 }

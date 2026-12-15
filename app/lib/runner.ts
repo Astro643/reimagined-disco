@@ -23,7 +23,6 @@ import { emitRunEvent } from "./run-events.ts"
 import { appsForPlanning } from "./composio-config.ts"
 import {
   isHelperTool,
-  isSubagentTool,
   SUBAGENT_DAILY_LIMIT,
   SUBAGENT_MAX_PER_RUN,
   SUBAGENT_MAX_TURNS,
@@ -31,7 +30,7 @@ import {
   subagentDelegateBrief,
 } from "./subagent.ts"
 import { llmBackend } from "./modal-llm.ts"
-import { kvGet, kvSet } from "./store.ts"
+import { kvTryIncrement } from "./store.ts"
 import { compactMessages } from "./compact.ts"
 import { critiqueRun, MAX_CRITIC_RETRIES } from "./verify.ts"
 import { endRunBox, putFilesInBox, warmRunBox } from "./box.ts"
@@ -397,11 +396,8 @@ async function runAgent(runId: string) {
   const subagentQuota = async (): Promise<boolean> => {
     if (!fullAccess() || off.has("subagents")) return false
     if ((state.subagentsUsed ?? 0) >= SUBAGENT_MAX_PER_RUN) return false
-    const key = subagentDailyKey(run.user_id)
-    const used = (await kvGet<number>(key).catch(() => 0)) ?? 0
-    if (used >= SUBAGENT_DAILY_LIMIT) return false
-    await kvSet(key, used + 1).catch(() => {})
-    return true
+    // Atomic daily counter — concurrent runs cannot both pass the check, and the row expires.
+    return kvTryIncrement(subagentDailyKey(run.user_id), SUBAGENT_DAILY_LIMIT, 2 * 24 * 60 * 60).catch(() => false)
   }
 
   // One helper job: its own message context and turn loop, restricted to read-only tools (which can
@@ -536,14 +532,15 @@ async function runAgent(runId: string) {
       // here — only a model "delegate" turn can spawn one.
       if (
         call &&
-        isSubagentTool(call.tool) &&
+        PARALLEL_SAFE_TOOLS.has(call.tool) &&
         !requiresApproval(call.tool, call.arguments, approvalContext())
       ) {
         const cluster = [call]
         while (
           cluster.length < MAX_PARALLEL_CALLS &&
+          cluster.length < MAX_AGENT_TURNS - state.steps.length &&
           state.queue.length &&
-          isSubagentTool(state.queue[0].tool) &&
+          PARALLEL_SAFE_TOOLS.has(state.queue[0].tool) &&
           !requiresApproval(state.queue[0].tool, state.queue[0].arguments, approvalContext())
         ) {
           cluster.push(state.queue.shift() as AgentToolCall)
@@ -671,14 +668,23 @@ async function runAgent(runId: string) {
           )
           if (parallel) {
             // Read-only bursts always run as one parallel batch — subagents are
-            // only ever spawned by an explicit model "delegate" turn.
-            state.current = { calls, phase: "chosen" }
-            await saveRunState(runId, state)
-            await runBatch(calls)
-            continue
+            // only ever spawned by an explicit model "delegate" turn. The batch is
+            // capped to the remaining step budget; overflow requeues so a restart
+            // neither loses nor duplicates it (the loop cap drops it like any queue).
+            const batch = calls.slice(0, MAX_AGENT_TURNS - state.steps.length)
+            if (batch.length > 1) {
+              state.queue.unshift(...calls.slice(batch.length))
+              state.current = { calls: batch, phase: "chosen" }
+              await saveRunState(runId, state)
+              await runBatch(batch)
+              continue
+            }
+            call = batch[0]
+            state.queue.unshift(...calls.slice(1))
+          } else {
+            call = calls[0]
+            state.queue.unshift(...calls.slice(1))
           }
-          call = calls[0]
-          state.queue.unshift(...calls.slice(1))
         } else {
           call = turn.call
         }

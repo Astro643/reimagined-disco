@@ -1,6 +1,6 @@
 # Controller — unified Remix app
 
-Single Remix 3.3.0 app: marketing site + Console (Search, Computer, Automations, Artifacts, Connectors, Sessions, Usage) + agent backend
+Single Remix 3.4.0 app: marketing site + Console (Search, Computer, Automations, Artifacts, Connectors, Sessions, Usage) + agent backend
 (native Remix Request/Response routes under `app/actions/`).
 
 ## Commands
@@ -48,8 +48,8 @@ Single Remix 3.3.0 app: marketing site + Console (Search, Computer, Automations,
   (`sandbox_exec`, limited to 30 seconds and restricted egress); Trial also exposes Browser,
   Deep research and Subagents. Both plans can attach up to five text files per task, 1 MB each
   on Free and 10 MB on Trial. Uploads are stored in `run_uploads` until claimed, copied into the
-  run sandbox before its first step, and removed at run completion or after two hours; Free
-  sandboxes retain restricted egress.
+  run sandbox before its first step, and removed at run completion or after two hours once no
+  live run still needs them; Free sandboxes retain restricted egress.
 - Scheduled Cowork runs: typing a cadence ("every day at 9am: …", "every friday at 5pm …") in
   preview creates a `schedules` row instead of a plan (`app/lib/schedules.ts` parses it
   deterministically — never the model). `sweepSchedules()` (`app/lib/scheduler.ts`) runs every
@@ -62,7 +62,8 @@ Single Remix 3.3.0 app: marketing site + Console (Search, Computer, Automations,
   `agent.ts`): the model writes a self-contained research brief and the runner hands it to a nested
   helper loop (`app/lib/subagent.ts` `subagentDelegateBrief` + `runSubagentJob` in runner.ts) that
   returns one summary as the step's result. Full-access + per-run (`SUBAGENT_MAX_PER_RUN`=2) and
-  per-day (`TRIAL_SUBAGENTS_PER_DAY`=20) caps are enforced runner-side; quota/plan failures refuse
+  per-day (`TRIAL_SUBAGENTS_PER_DAY`=20) caps are enforced runner-side — the daily counter is one
+  atomic `kvTryIncrement` upsert (goal_kv rows self-expire); quota/plan failures refuse
   in-band and the parent continues. Helpers get `HELPER_TOOLS` = `PARALLEL_SAFE_TOOLS` +
   `sandbox_exec` + `sandbox_browse` (reads/inspection only — writes, sends, deletes,
   `http_request`, `composio_execute` stay parent-only, so no approval can ever be needed inside);
@@ -144,11 +145,13 @@ Single Remix 3.3.0 app: marketing site + Console (Search, Computer, Automations,
   raw SQL (reserved word `"user"`, camelCase columns) — `app/lib/db.ts`
   (`runs`, Better Auth tables, `goal_kv`, `signup_attempts`, `run_uploads`) and
   `app/lib/store.ts` (kv). `purgeStale()` runs hourly + at boot: expired
-  sessions/verification rows and finished runs older than 30 days.
+  sessions/verification rows, expired `goal_kv` rows, orphaned gate leases, stale uploads and
+  finished runs older than 30 days.
 - Execution: one Modal Sandbox per run (`app/lib/box.ts`; the `modal` npm SDK lives in
   `app/lib/box-modal.ts` and reads `MODAL_TOKEN_ID`/`MODAL_TOKEN_SECRET` itself). App name, image and
   lifetimes are constants in `box-modal.ts`. Sandbox name persisted in
-  `goal_kv` for crash resume. Free boxes get a deny-by-default egress
+  `goal_kv` for crash resume (7-day TTL; it is only a lookup hint — the name is deterministic).
+  Free boxes get a deny-by-default egress
   policy (`FREE_BOX_ALLOWED_DOMAINS` + built-ins). `sandbox_browse` uses steel.dev
   sessions (`STEEL_API_KEY`); `sandbox_exec` runs shell commands in the same
   sandbox (all plans). Every `sandbox_exec` command is syntax-checked (`bash -n`
@@ -185,7 +188,7 @@ Single Remix 3.3.0 app: marketing site + Console (Search, Computer, Automations,
 ## Env vars (see .env.example)
 
 `DATABASE_URL` (Prisma Postgres pooled string), `DB_POOL_MAX` (optional), `BETTER_AUTH_SECRET`, `BETTER_AUTH_URL`, `BETTER_AUTH_API_KEY` (optional, infra dashboard), `MAILEROO_API_KEY`, `MAILEROO_FROM`, `MODEL` (`modal` default, or `gemini`), `MODAL_TOKEN_ID`, `MODAL_TOKEN_SECRET`, `MODAL_LLM_URL` (required when `MODEL=modal`), `MODAL_LLM_TIMEOUT_MS`, `MODAL_LLM_JSON_MODE`, `GEMINI_API_KEY` + `GEMINI_MODEL` (required when `MODEL=gemini`), `STEEL_API_KEY`,
-`DISCORD_TOKEN`, `DISCORD_APP_ID`, `DISCORD_APP_PUBLIC_KEY`, optional `DISCORD_GUILD_ID` (bearer API key only), optional `AGENT_API_KEY`, optional `COMPOSIO_API_KEY` (turns on connected apps; unset = the feature is invisible) + `COMPOSIO_TOOLKITS` (Trial scope: unset or `*` = curated 25 connectors; a comma list can narrow but not expand access) + `COMPOSIO_FREE_TOOLKITS` (Free scope: comma slugs, default gmail,googlecalendar,googledrive,notion; `""` = no free access), `EXA_API_KEY` (Trial/operator web search) + `PARALLEL_API_KEY` (Free web search; each plan uses the other key when its own is unset), `PORT`, `NODE_ENV`.
+`DISCORD_TOKEN`, `DISCORD_APP_ID`, `DISCORD_APP_PUBLIC_KEY`, optional `DISCORD_GUILD_ID` (bearer API key only), optional `AGENT_API_KEY`, optional `CONNECTOR_REQUEST_EMAIL` (where Trial "request a connector" emails go; unset = built-in inbox), optional `COMPOSIO_API_KEY` (turns on connected apps; unset = the feature is invisible) + `COMPOSIO_TOOLKITS` (Trial scope: unset or `*` = curated 25 connectors; a comma list can narrow but not expand access) + `COMPOSIO_FREE_TOOLKITS` (Free scope: comma slugs, default gmail,googlecalendar,googledrive,notion; `""` = no free access), `EXA_API_KEY` (Trial/operator web search) + `PARALLEL_API_KEY` (Free web search; each plan uses the other key when its own is unset), `PORT`, `NODE_ENV`.
 
 Deploy: `render.yaml` (Render web service, `npm ci` / `npm start`; health check is `/healthz`, which does
 not query the database because Prisma Postgres bills per query).

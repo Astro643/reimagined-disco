@@ -458,7 +458,7 @@ export async function connectorRequest(context: { request: Request }) {
   connectorRequestByIp.hit(ipKey)
 
   const sent = await sendMail({
-    to: "JohnTheGuest12345@proton.me",
+    to: process.env.CONNECTOR_REQUEST_EMAIL?.trim() || "JohnTheGuest12345@proton.me",
     subject: "Trial connector request",
     html: `<p>Requested connector: <strong>${escapeHtml(name)}</strong></p>`,
     text: `Requested connector: ${name}`,

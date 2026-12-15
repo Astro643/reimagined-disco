@@ -104,7 +104,9 @@ async function getOrCreateBox(runId: string, opts?: BoxOptions): Promise<RunBox>
     runTag: runId.slice(0, 8),
   })
   hadBox.add(runId)
-  await kvSet(BOX_KEY(runId), name)
+  // The stored name equals BOX_NAME(runId), so this is only a lookup hint — expiring it is safe
+  // (an expired row falls back to the same deterministic name) and keeps goal_kv bounded.
+  await kvSet(BOX_KEY(runId), name, { ex: 7 * 24 * 60 * 60 })
   return { id: sandbox.sandboxId, name, sandbox, reset }
 }
 

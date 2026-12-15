@@ -330,9 +330,16 @@ export async function purgeStale() {
   await db.exec(sql`DELETE FROM guest_chats WHERE window_start < now() - interval '24 hours'`)
   await db.exec(sql`DELETE FROM discord_link_codes WHERE expires_at < now()`)
   await db.exec(sql`DELETE FROM sandbox_usage WHERE day < current_date - 7`)
+  // Expired goal_kv rows are filtered on read, but without a sweep they would accumulate forever.
+  await db.exec(sql`DELETE FROM goal_kv WHERE expires_at IS NOT NULL AND expires_at < now()`)
   // Gate leases orphaned by a crash are reaped by lazy expiry anyway; this bounds the tables.
   await db.exec(sql`DELETE FROM gate_holders WHERE last_touch < now() - interval '1 day'`)
-  await db.exec(sql`DELETE FROM run_uploads WHERE created_at < now() - interval '2 hours'`)
+  // Claimed uploads are already copied into their run's sandbox; only delete files no live run still needs.
+  await db.exec(sql`
+    DELETE FROM run_uploads u
+    WHERE u.created_at < now() - interval '2 hours'
+      AND (u.run_id IS NULL OR u.run_id IN (SELECT id FROM runs WHERE status NOT IN ('processing', 'awaiting_approval')))
+  `)
   await db.exec(sql`
     DELETE FROM runs
     WHERE status NOT IN ('processing', 'awaiting_approval')
@@ -724,6 +731,8 @@ export interface PersonalExport {
   conversations: Record<string, unknown>[]
   runs: Record<string, unknown>[]
   credits: Record<string, unknown>[]
+  uploads: Record<string, unknown>[]
+  outputs: Record<string, unknown>[]
 }
 
 // Everything stored about one person that they could reasonably ask for. Run state (the raw model conversation) is
@@ -752,13 +761,27 @@ export async function exportPersonalData(userId: string): Promise<PersonalExport
     SELECT delta_cents, kind, reason, run_id, created_at FROM credit_ledger
     WHERE user_id = ${userId} ORDER BY created_at DESC LIMIT 1000
   `)
-  return { account: account[0] ?? null, discord: discord[0] ?? null, schedules, conversations, runs: runRows, credits }
+  const uploads = await select(sql`
+    SELECT id, run_id, name, size, content, created_at FROM run_uploads
+    WHERE user_id = ${userId} ORDER BY created_at DESC LIMIT 1000
+  `)
+  const outputs = await select(sql`
+    SELECT id, run_id, name, size, content, created_at FROM run_outputs
+    WHERE user_id = ${userId} ORDER BY created_at DESC LIMIT 1000
+  `)
+  return { account: account[0] ?? null, discord: discord[0] ?? null, schedules, conversations, runs: runRows, credits, uploads, outputs }
 }
 
 // Removes the account and everything keyed to it, in one transaction. Sessions and linked login accounts go with
 // the user row (ON DELETE CASCADE). Anything still running must be cancelled first (see account-data.ts).
 export async function deleteAccountData(userId: string, email: string): Promise<void> {
   await db.transaction(async (tx) => {
+    // goal_kv box keys must go while the run ids still exist to match against.
+    await tx.exec(sql`
+      DELETE FROM goal_kv
+      WHERE starts_with(key, ${"subagents:" + userId + ":"})
+         OR (key LIKE 'box:%' AND substring(key from 5) IN (SELECT id FROM runs WHERE user_id = ${userId}))
+    `)
     await tx.exec(sql`DELETE FROM runs WHERE user_id = ${userId}`)
     await tx.exec(sql`DELETE FROM chat_sessions WHERE user_id = ${userId}`)
     await tx.exec(sql`DELETE FROM discord_connections WHERE user_id = ${userId}`)
@@ -767,6 +790,8 @@ export async function deleteAccountData(userId: string, email: string): Promise<
     await tx.exec(sql`DELETE FROM credit_ledger WHERE user_id = ${userId}`)
     await tx.exec(sql`DELETE FROM credit_anchor WHERE user_id = ${userId}`)
     await tx.exec(sql`DELETE FROM run_uploads WHERE user_id = ${userId}`)
+    await tx.exec(sql`DELETE FROM gate_holders WHERE user_id = ${userId}`)
+    await tx.exec(sql`DELETE FROM gate_served WHERE user_id = ${userId}`)
     // Email-verification and password-reset tokens: keyed by the address or carrying the user id.
     await tx.exec(sql`DELETE FROM verification WHERE identifier = ${email} OR value = ${userId}`)
     await tx.exec(sql`DELETE FROM "user" WHERE id = ${userId}`)
