@@ -1,7 +1,7 @@
 import { createHash, randomUUID, timingSafeEqual } from "node:crypto"
 import { clientIp, readLimitedText, windowLimiter } from "../lib/net.ts"
 import { auth } from "../lib/auth.ts"
-import { escapeHtml, mailConfigured, sendMail } from "../lib/mail.ts"
+import { escapeHtml, mailConfigured, mailLayout, sendMail } from "../lib/mail.ts"
 import { effectivePlan, planKind } from "../lib/tier.ts"
 import { creditBalances, debitCredits, estimatePlanCents, recentDebits } from "../lib/credits.ts"
 import { cleanMessages, validChatId } from "../lib/chat-history.ts"
@@ -460,7 +460,12 @@ export async function connectorRequest(context: { request: Request }) {
   const sent = await sendMail({
     to: process.env.CONNECTOR_REQUEST_EMAIL?.trim() || "JohnTheGuest12345@proton.me",
     subject: "Trial connector request",
-    html: `<p>Requested connector: <strong>${escapeHtml(name)}</strong></p>`,
+    html: mailLayout({
+      heading: "New connector request",
+      bodyHtml: `<p style="margin:0;font-size:15px;color:#333;">A trial user asked for a connector:</p>
+        <p style="margin:10px 0 0;font-size:17px;font-weight:bold;color:#111;">${escapeHtml(name)}</p>`,
+      footer: "Sent by the Controller connector-request form.",
+    }),
     text: `Requested connector: ${name}`,
   })
   if (!sent.ok) {

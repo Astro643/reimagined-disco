@@ -10,6 +10,36 @@ export function escapeHtml(value: string) {
   return value.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c] as string)
 }
 
+// Branded shell for transactional mail: inline styles only (email clients strip <style>), a
+// recognizable header, one clear button, and a footer that says why the person got the email —
+// the details spam filters look for that a bare "click here" paragraph lacks.
+export function mailLayout(opts: { heading: string; bodyHtml: string; footer?: string }) {
+  const footer =
+    opts.footer ??
+    "If you didn't request this, you can ignore this email — nothing happens without the link."
+  return `<!DOCTYPE html>
+<html><body style="margin:0;padding:0;background:#f4f4f2;font-family:Arial,Helvetica,sans-serif;">
+  <div style="max-width:520px;margin:0 auto;padding:32px 16px;">
+    <div style="font-size:20px;font-weight:bold;color:#111;padding:0 4px 20px;">Controller</div>
+    <div style="background:#ffffff;border:1px solid #e4e4e0;border-radius:10px;padding:28px 24px;">
+      <h1 style="margin:0 0 14px;font-size:19px;color:#111;">${opts.heading}</h1>
+      ${opts.bodyHtml}
+    </div>
+    <p style="margin:18px 4px 0;font-size:12px;line-height:1.5;color:#8a8a85;">
+      ${escapeHtml(footer)}<br>Controller · you're receiving this because you have a Controller account.
+    </p>
+  </div>
+</body></html>`
+}
+
+// Bulletproof button: table-based so Outlook doesn't eat it; the URL is escaped for the href.
+export function mailButton(url: string, label: string) {
+  return `<table role="presentation" cellpadding="0" cellspacing="0" style="margin:18px 0 6px;"><tr>
+    <td style="background:#111;border-radius:8px;">
+      <a href="${escapeHtml(url)}" style="display:inline-block;padding:12px 22px;font-size:15px;font-weight:bold;color:#ffffff;text-decoration:none;">${escapeHtml(label)}</a>
+    </td></tr></table>`
+}
+
 export function mailConfigured() {
   return Boolean(process.env.MAILEROO_API_KEY?.trim() && process.env.MAILEROO_FROM?.trim())
 }
