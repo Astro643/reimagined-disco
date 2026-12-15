@@ -3,6 +3,8 @@ import { column as c, table } from "remix/data-table"
 // Table descriptions for remix/data-table. They drive typed queries and value encoding; they do not create the
 // tables (initDb in app/lib/db.ts does). Better Auth owns user/session/account/verification, so those stay
 // outside data-table: its camelCase columns and the reserved word "user" are cheapest to leave as plain SQL.
+// Column types below mirror the DDL in db.ts: timestamptz maps to timestamp({ withTimezone: true }); there is
+// no jsonb variant in the column namespace, so jsonb columns stay c.json().
 
 export const runs = table({
   name: "runs",
@@ -16,17 +18,17 @@ export const runs = table({
     status: c.text(),
     result: c.json().nullable(),
     approval: c.json().nullable(),
-    created_at: c.timestamp(),
-    updated_at: c.timestamp(),
+    created_at: c.timestamp({ withTimezone: true }),
+    updated_at: c.timestamp({ withTimezone: true }),
   },
 })
 
 export const signupAttempts = table({
   name: "signup_attempts",
   columns: {
-    id: c.integer(),
+    id: c.bigint(),
     ip: c.text(),
-    created_at: c.timestamp(),
+    created_at: c.timestamp({ withTimezone: true }),
   },
 })
 
@@ -37,8 +39,8 @@ export const discordLinkCodes = table({
     code: c.text(),
     guild_id: c.text(),
     discord_user_id: c.text(),
-    expires_at: c.timestamp(),
-    created_at: c.timestamp(),
+    expires_at: c.timestamp({ withTimezone: true }),
+    created_at: c.timestamp({ withTimezone: true }),
   },
 })
 
@@ -50,7 +52,7 @@ export const discordConnections = table({
     guild_id: c.text(),
     guild_name: c.text().nullable(),
     linked_by: c.text().nullable(),
-    created_at: c.timestamp(),
+    created_at: c.timestamp({ withTimezone: true }),
   },
 })
 
@@ -60,7 +62,7 @@ export const goalKv = table({
   columns: {
     key: c.text(),
     value: c.json(),
-    expires_at: c.timestamp().nullable(),
-    updated_at: c.timestamp(),
+    expires_at: c.timestamp({ withTimezone: true }).nullable(),
+    updated_at: c.timestamp({ withTimezone: true }),
   },
 })

@@ -215,9 +215,12 @@ const DDL = [
       gate text NOT NULL,
       user_id text NOT NULL,
       turn bigint NOT NULL DEFAULT 0,
+      last_used timestamptz NOT NULL DEFAULT now(),
       PRIMARY KEY (gate, user_id)
     )
   `,
+  // Added after launch: existing databases get the column here, new ones from the CREATE above.
+  `ALTER TABLE gate_served ADD COLUMN IF NOT EXISTS last_used timestamptz NOT NULL DEFAULT now()`,
   // Compute credits: every paid tool/model call writes one negative 'debit' row here. Grants are NOT rows —
   // they are computed constants per plan per cycle (see credits.ts), anchored per user in credit_anchor.
   `    CREATE TABLE IF NOT EXISTS credit_ledger (
@@ -334,6 +337,9 @@ export async function purgeStale() {
   await db.exec(sql`DELETE FROM goal_kv WHERE expires_at IS NOT NULL AND expires_at < now()`)
   // Gate leases orphaned by a crash are reaped by lazy expiry anyway; this bounds the tables.
   await db.exec(sql`DELETE FROM gate_holders WHERE last_touch < now() - interval '1 day'`)
+  // gate_served.turn is a monotonic fairness counter that is written but never read for ordering, so a 30-day
+  // retention is safe: stale rows only reset a counter, never a live decision.
+  await db.exec(sql`DELETE FROM gate_served WHERE last_used < now() - interval '30 days'`)
   // Claimed uploads are already copied into their run's sandbox; only delete files no live run still needs.
   await db.exec(sql`
     DELETE FROM run_uploads u

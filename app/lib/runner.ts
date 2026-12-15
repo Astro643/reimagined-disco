@@ -242,6 +242,22 @@ function stepEnd(call: AgentToolCall, result: AgentToolResult, index: number) {
   }
 }
 
+// Step budget for parallel batches: a batch may never push state.steps past MAX_AGENT_TURNS.
+// `room` is how many calls still fit; `capToStepBudget` splits a candidate list into the batch to
+// run and the overflow to put back on the queue, so a restart neither loses nor duplicates it.
+export const stepBudgetRoom = (stepsDone: number) => Math.max(0, MAX_AGENT_TURNS - stepsDone)
+
+export function capToStepBudget<T>(calls: T[], stepsDone: number): { batch: T[]; overflow: T[] } {
+  const batch = calls.slice(0, stepBudgetRoom(stepsDone))
+  return { batch, overflow: calls.slice(batch.length) }
+}
+
+// The cheap, non-atomic half of the subagent quota: full-access plan, the "subagents" toggle not
+// off, and the per-run cap not yet spent. Checked before the daily counter is touched so a run
+// that cannot spawn helpers never burns a daily slot.
+export const subagentQuotaOpen = (opts: { fullAccess: boolean; subagentsOff: boolean; used: number }) =>
+  opts.fullAccess && !opts.subagentsOff && opts.used < SUBAGENT_MAX_PER_RUN
+
 function pushToolExchange(state: AgentState, call: AgentToolCall, result: AgentToolResult) {
   state.messages.push({ role: "assistant", content: JSON.stringify({ type: "tool", call }) })
   state.messages.push({
@@ -394,9 +410,9 @@ async function runAgent(runId: string) {
   // "delegate" turn hands a self-contained research brief to a nested read-only loop. The runner
   // never auto-delegates; read-only clusters always run as parallel batches instead.
   const subagentQuota = async (): Promise<boolean> => {
-    if (!fullAccess() || off.has("subagents")) return false
-    if ((state.subagentsUsed ?? 0) >= SUBAGENT_MAX_PER_RUN) return false
+    if (!subagentQuotaOpen({ fullAccess: fullAccess(), subagentsOff: off.has("subagents"), used: state.subagentsUsed ?? 0 })) return false
     // Atomic daily counter — concurrent runs cannot both pass the check, and the row expires.
+    // Fail-closed: a counter error means no helper, never an unbounded one.
     return kvTryIncrement(subagentDailyKey(run.user_id), SUBAGENT_DAILY_LIMIT, 2 * 24 * 60 * 60).catch(() => false)
   }
 
@@ -538,7 +554,7 @@ async function runAgent(runId: string) {
         const cluster = [call]
         while (
           cluster.length < MAX_PARALLEL_CALLS &&
-          cluster.length < MAX_AGENT_TURNS - state.steps.length &&
+          cluster.length < stepBudgetRoom(state.steps.length) &&
           state.queue.length &&
           PARALLEL_SAFE_TOOLS.has(state.queue[0].tool) &&
           !requiresApproval(state.queue[0].tool, state.queue[0].arguments, approvalContext())
@@ -671,16 +687,16 @@ async function runAgent(runId: string) {
             // only ever spawned by an explicit model "delegate" turn. The batch is
             // capped to the remaining step budget; overflow requeues so a restart
             // neither loses nor duplicates it (the loop cap drops it like any queue).
-            const batch = calls.slice(0, MAX_AGENT_TURNS - state.steps.length)
+            const { batch, overflow } = capToStepBudget(calls, state.steps.length)
             if (batch.length > 1) {
-              state.queue.unshift(...calls.slice(batch.length))
+              state.queue.unshift(...overflow)
               state.current = { calls: batch, phase: "chosen" }
               await saveRunState(runId, state)
               await runBatch(batch)
               continue
             }
             call = batch[0]
-            state.queue.unshift(...calls.slice(1))
+            state.queue.unshift(...overflow)
           } else {
             call = calls[0]
             state.queue.unshift(...calls.slice(1))

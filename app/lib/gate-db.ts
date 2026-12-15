@@ -81,7 +81,7 @@ export class DbSandboxGate {
       // Fairness order: each grant bumps the person's turn so the least-recently-served user wins next time.
       await tx.exec(sql`
         INSERT INTO gate_served (gate, user_id, turn) VALUES (${gate}, ${userId}, 1)
-        ON CONFLICT (gate, user_id) DO UPDATE SET turn = gate_served.turn + 1
+        ON CONFLICT (gate, user_id) DO UPDATE SET turn = gate_served.turn + 1, last_used = now()
       `)
       return true
     })

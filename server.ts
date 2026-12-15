@@ -1,5 +1,4 @@
-import * as http from "node:http"
-import { createRequestListener } from "remix/node-fetch-server"
+import { serve } from "remix/node-fetch-server"
 
 import { auth } from "./app/lib/auth.ts"
 import { registerDiscordCommands } from "./app/lib/discord.ts"
@@ -52,34 +51,44 @@ void registerDiscordCommands().catch((error) => console.error("[discord] command
 setInterval(purge, PURGE_EVERY_MS).unref()
 setInterval(sweep, SCHEDULE_EVERY_MS).unref()
 
-const server = http.createServer(
-  createRequestListener(async (request) => {
+// serve() resolves once the server is listening (rejecting on a bind error, like
+// the old server.on("error") -> exit(1) path).
+const server = await serve({
+  port,
+  fetch: async (request) => {
     if (new URL(request.url).pathname.startsWith("/api/auth/")) {
       return auth.handler(request)
     }
     return router.fetch(request)
-  }),
-)
-
-server.on("error", (error) => {
+  },
+}).catch((error) => {
   console.error(error)
   process.exit(1)
 })
 
-server.listen(port, () => {
-  console.log(`Server listening on http://localhost:${port}`)
+server.server.on("error", (error) => {
+  console.error(error)
+  process.exit(1)
 })
+
+console.log(`Server listening on http://localhost:${port}`)
 
 let shuttingDown = false
 
 function shutdown() {
   if (shuttingDown) return
   shuttingDown = true
-  // server.close() stops accepting and drops idle connections; give requests in flight a moment to finish,
-  // then cut whatever is left. Don't hang forever on stuck connections.
-  setTimeout(() => server.closeAllConnections(), 8_000).unref()
+  // server.stop() drops idle and speculative connections immediately and drains
+  // requests in flight; after 8s escalate to stop(true) to cut whatever is left,
+  // and don't hang forever on stuck connections.
+  setTimeout(() => void server.stop(true), 8_000).unref()
   setTimeout(() => process.exit(1), 10_000).unref()
-  server.close(() => Promise.allSettled([assets.close(), pool.end()]).finally(() => process.exit(0)))
+  server
+    .stop()
+    .catch((error) => console.error("[shutdown] server stop failed:", error))
+    .finally(() =>
+      Promise.allSettled([assets.close(), pool.end()]).finally(() => process.exit(0)),
+    )
 }
 
 process.on("SIGINT", shutdown)
