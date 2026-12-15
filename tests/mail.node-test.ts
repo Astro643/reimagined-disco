@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import { afterEach, beforeEach, describe, it, mock } from "node:test"
 
-import { assertMailConfigured, escapeHtml, mailConfigured, sendMail } from "../app/lib/mail.ts"
+import { assertMailConfigured, escapeHtml, isMajorProviderDomain, mailConfigured, sendMail } from "../app/lib/mail.ts"
 
 describe("escapeHtml", () => {
   it("neutralizes markup, quotes and ampersands", () => {
@@ -25,8 +25,7 @@ describe("sending mail through Maileroo", () => {
   })
   afterEach(() => {
     mock.restoreAll()
-    delete process.env.MAILEROO_API_KEY
-    delete process.env.MAILEROO_FROM
+    for (const name of ["MAILEROO_API_KEY", "MAILEROO_FROM", "MAILEROO_BACKUP_API_KEY", "MAILEROO_BACKUP_FROM"]) delete process.env[name]
   })
 
   const capture = (res: Response) => {
@@ -86,6 +85,87 @@ describe("sending mail through Maileroo", () => {
     assert.equal((await sendMail({ to: "a@b.test", subject: "Hi", html: "x" })).ok, false)
     assert.equal(calls.length, 0)
     assert.equal(warn.mock.callCount(), 1)
+  })
+})
+
+describe("sender routing (main vs backup)", () => {
+  beforeEach(() => {
+    process.env.MAILEROO_API_KEY = "main-key"
+    process.env.MAILEROO_FROM = "Main <m@freemail.test>"
+    process.env.MAILEROO_BACKUP_API_KEY = "backup-key"
+    process.env.MAILEROO_BACKUP_FROM = "Backup <b@custom.test>"
+  })
+  afterEach(() => {
+    mock.restoreAll()
+    for (const name of ["MAILEROO_API_KEY", "MAILEROO_FROM", "MAILEROO_BACKUP_API_KEY", "MAILEROO_BACKUP_FROM"]) delete process.env[name]
+  })
+
+  const senders = (calls: { init: RequestInit }[]) =>
+    calls.map((c) => ({
+      key: (c.init.headers as Record<string, string>)["X-Api-Key"],
+      from: JSON.parse(String(c.init.body)).from.address,
+    }))
+
+  const captureSeq = (responses: Response[]) => {
+    const calls: { init: RequestInit }[] = []
+    let i = 0
+    mock.method(globalThis, "fetch", async (_url: string | URL, init: RequestInit) => {
+      calls.push({ init })
+      return responses[Math.min(i++, responses.length - 1)]
+    })
+    return calls
+  }
+
+  it("knows the major providers", () => {
+    for (const d of ["gmail.com", "outlook.co.uk", "proton.me", "yahoo.fr", "icloud.com", "gmx.net"]) {
+      assert.equal(isMajorProviderDomain(d), true, d)
+    }
+    for (const d of ["company.com", "mail.example.org", "fastmail.com", "hey.com"]) {
+      assert.equal(isMajorProviderDomain(d), false, d)
+    }
+  })
+
+  it("sends major-provider mail through the main sender", async () => {
+    const calls = captureSeq([new Response("{}")])
+    const r = await sendMail({ to: "someone@gmail.com", subject: "Hi", html: "x" })
+    assert.equal(r.ok, true)
+    assert.deepEqual(senders(calls), [{ key: "main-key", from: "m@freemail.test" }])
+  })
+
+  it("sends custom-domain mail through the backup sender only", async () => {
+    const calls = captureSeq([new Response("{}")])
+    const r = await sendMail({ to: "someone@company.com", subject: "Hi", html: "x" })
+    assert.equal(r.ok, true)
+    assert.deepEqual(senders(calls), [{ key: "backup-key", from: "b@custom.test" }])
+  })
+
+  it("falls back to the backup when the main sender fails for a major provider", async () => {
+    mock.method(console, "error", () => {})
+    const calls = captureSeq([new Response("no", { status: 403 }), new Response("{}")])
+    const r = await sendMail({ to: "someone@outlook.com", subject: "Hi", html: "x" })
+    assert.equal(r.ok, true)
+    assert.deepEqual(senders(calls), [
+      { key: "main-key", from: "m@freemail.test" },
+      { key: "backup-key", from: "b@custom.test" },
+    ])
+  })
+
+  it("never retries the main sender when the backup fails for a custom domain", async () => {
+    mock.method(console, "error", () => {})
+    const calls = captureSeq([new Response("no", { status: 403 })])
+    const r = await sendMail({ to: "someone@company.com", subject: "Hi", html: "x" })
+    assert.equal(r.ok, false)
+    assert.equal(calls.length, 1)
+    assert.equal(senders(calls)[0].key, "backup-key")
+  })
+
+  it("uses the main sender for custom domains when no backup is configured", async () => {
+    delete process.env.MAILEROO_BACKUP_API_KEY
+    delete process.env.MAILEROO_BACKUP_FROM
+    const calls = captureSeq([new Response("{}")])
+    const r = await sendMail({ to: "someone@company.com", subject: "Hi", html: "x" })
+    assert.equal(r.ok, true)
+    assert.equal(senders(calls)[0].key, "main-key")
   })
 })
 

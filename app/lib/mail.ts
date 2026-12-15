@@ -1,8 +1,13 @@
-// Transactional email via Maileroo (https://maileroo.com). Env: MAILEROO_API_KEY
-// (a sending key from Domains → Sending Keys or an Application), MAILEROO_FROM
-// ("Name <addr@domain>" — the domain MUST be verified in Maileroo). Both are
-// REQUIRED: the server refuses to start without them (assertMailConfigured,
-// called from server.ts), so email verification is always enforced.
+// Transactional email via Maileroo (https://maileroo.com). Two sending identities:
+//   MAILEROO_API_KEY + MAILEROO_FROM      — the main sender (Maileroo's default/free domain,
+//                                         which the big consumer providers accept)
+//   MAILEROO_BACKUP_API_KEY + MAILEROO_BACKUP_FROM — the backup sender (a verified custom
+//                                         domain, which reaches addresses the free tier can't)
+// Routing: recipients at major consumer providers try the main sender first and fall back to
+// the backup on failure; every other recipient goes straight to the backup (the free sender
+// can't reach custom domains) and is never retried through the main sender. Both main vars
+// are REQUIRED at boot (assertMailConfigured); the backup pair is optional — without it,
+// non-major recipients simply use the main sender as before.
 
 const API = "https://smtp.maileroo.com/api/v2/emails"
 
@@ -50,6 +55,9 @@ export function assertMailConfigured() {
   if (missing.length) {
     throw new Error(`${missing.join(" and ")} must be set: Controller sends verification and password-reset email through Maileroo and will not start without it.`)
   }
+  if (!process.env.MAILEROO_BACKUP_API_KEY?.trim() || !process.env.MAILEROO_BACKUP_FROM?.trim()) {
+    console.warn("[mail] MAILEROO_BACKUP_API_KEY/MAILEROO_BACKUP_FROM not set — recipients outside the major providers will use the main sender.")
+  }
 }
 
 export interface MailResult {
@@ -82,23 +90,51 @@ function parseFrom(value: string): { address: string; display_name?: string } {
   return { address: value.trim() }
 }
 
-export async function sendMail(opts: { to: string; subject: string; html: string; text?: string }): Promise<MailResult> {
-  const key = process.env.MAILEROO_API_KEY?.trim()
-  const from = process.env.MAILEROO_FROM?.trim()
-  if (!key || !from) {
-    console.warn(`[mail] MAILEROO_API_KEY/MAILEROO_FROM not set — skipping "${opts.subject}" to ${opts.to}`)
-    return fail("The mail service is not configured on the server.")
-  }
+interface MailTransport {
+  key: string
+  from: string
+}
+
+function mailTransport(envPrefix: string): MailTransport | null {
+  const key = process.env[`${envPrefix}API_KEY`]?.trim()
+  const from = process.env[`${envPrefix}FROM`]?.trim()
+  return key && from ? { key, from } : null
+}
+
+// Major consumer mail providers: exact domains plus prefix rules so regional variants
+// (outlook.co.uk, yahoo.fr, hotmail.com.br…) are covered without listing every suffix.
+// A false positive only costs one extra API call — the backup sender still gets its try.
+const MAJOR_PROVIDER_EXACT = new Set([
+  "gmail.com", "googlemail.com",
+  "proton.me", "protonmail.com", "protonmail.ch", "pm.me",
+  "icloud.com", "me.com", "mac.com",
+  "yahoo.com", "ymail.com", "rocketmail.com", "aol.com",
+  "zoho.com", "zohomail.com",
+  "gmx.com", "gmx.net", "mail.com",
+  "tuta.com", "tuta.io", "tutanota.com", "tutanota.de",
+])
+const MAJOR_PROVIDER_PREFIX = [
+  "outlook.", "hotmail.", "live.", "msn.",
+  "yahoo.", "ymail.", "rocketmail.",
+  "gmx.", "protonmail.", "tuta.", "tutanota.",
+]
+
+export function isMajorProviderDomain(domain: string): boolean {
+  const d = domain.trim().toLowerCase()
+  return MAJOR_PROVIDER_EXACT.has(d) || MAJOR_PROVIDER_PREFIX.some((p) => d.startsWith(p))
+}
+
+async function sendViaMaileroo(t: MailTransport, opts: { to: string; subject: string; html: string; text?: string }): Promise<MailResult> {
   try {
     const res = await fetch(API, {
       method: "POST",
       headers: {
         "content-type": "application/json",
         accept: "application/json",
-        "X-Api-Key": key,
+        "X-Api-Key": t.key,
       },
       body: JSON.stringify({
-        from: parseFrom(from),
+        from: parseFrom(t.from),
         to: { address: opts.to },
         subject: opts.subject,
         html: opts.html,
@@ -107,7 +143,7 @@ export async function sendMail(opts: { to: string; subject: string; html: string
     })
     if (!res.ok) {
       const detail = await res.text().catch(() => "")
-      console.error(`[mail] maileroo ${res.status}: ${detail}`)
+      console.error(`[mail] maileroo ${res.status} via ${parseFrom(t.from).address}: ${detail}`)
       // Maileroo errors are JSON like {"message":"..."} — surface its message when there is one.
       let reason = `The mail service rejected the email (HTTP ${res.status}).`
       try {
@@ -122,4 +158,33 @@ export async function sendMail(opts: { to: string; subject: string; html: string
     console.error("[mail] send failed:", error)
     return fail("The mail service could not be reached.")
   }
+}
+
+export async function sendMail(opts: { to: string; subject: string; html: string; text?: string }): Promise<MailResult> {
+  const domain = opts.to.split("@").pop()?.trim() ?? ""
+  const main = mailTransport("MAILEROO_")
+  const backup = mailTransport("MAILEROO_BACKUP_")
+  if (!main && !backup) {
+    console.warn(`[mail] MAILEROO_API_KEY/MAILEROO_FROM not set — skipping "${opts.subject}" to ${opts.to}`)
+    return fail("The mail service is not configured on the server.")
+  }
+
+  if (isMajorProviderDomain(domain)) {
+    // Big consumer providers: the free sender has the reputation — try it first, then the
+    // custom-domain backup if it refuses or fails.
+    let mainFailure: MailResult | null = null
+    if (main) {
+      const r = await sendViaMaileroo(main, opts)
+      if (r.ok) return r
+      mainFailure = r
+    }
+    if (backup) return sendViaMaileroo(backup, opts)
+    return mainFailure ?? fail("No mail sender is configured for this recipient.")
+  }
+
+  // Custom/other domains: straight to the backup sender — the free tier can't reach them,
+  // and a backup failure is final (no retry through the main sender).
+  if (backup) return sendViaMaileroo(backup, opts)
+  if (main) return sendViaMaileroo(main, opts)
+  return fail("The mail service is not configured for this recipient.")
 }
