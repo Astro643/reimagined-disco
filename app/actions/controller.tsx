@@ -23,7 +23,7 @@ import { discordConfigured, inviteUrl } from "../lib/discord.ts"
 import { composioEnabled, composioScope } from "../lib/composio-config.ts"
 import { SettingsPage, meta as settingsMeta } from "../pages/settings.tsx"
 import { WelcomePage, meta as welcomeMeta } from "../pages/welcome.tsx"
-import { mailConfigured } from "../lib/mail.ts"
+import { mailConfigured, recentMailFailure } from "../lib/mail.ts"
 import { auth, sendVerificationForUser } from "../lib/auth.ts"
 import { canClaimTrial, effectivePlan, planKind } from "../lib/tier.ts"
 import { routes } from "../routes.ts"
@@ -539,9 +539,10 @@ export default createController(routes, {
       // First plan choice triggers the verification email (when mail is set up).
       if (verificationRequired() && !user.emailVerified && user.email) {
         await sendVerificationForUser(user.email, CONSOLE_PATH)
+        const mailError = recentMailFailure()
         return context.render(
           <Document meta={verifyMeta}>
-            <VerifyPage email={user.email} sent />
+            <VerifyPage email={user.email} sent error={mailError ? `We couldn't send the verification email: ${mailError}` : undefined} />
           </Document>,
         )
       }
@@ -563,9 +564,10 @@ export default createController(routes, {
       if (user.email && !user.emailVerified && allowOnce(verifyMailByUser, user.id, VERIFY_MAIL_LIMIT)) {
         await sendVerificationForUser(user.email, CONSOLE_PATH)
       }
+      const mailError = recentMailFailure()
       return context.render(
         <Document meta={verifyMeta}>
-          <VerifyPage email={user.email} sent />
+          <VerifyPage email={user.email} sent error={mailError ? `We couldn't send the verification email: ${mailError}` : undefined} />
         </Document>,
       )
     },
@@ -582,19 +584,25 @@ export default createController(routes, {
         parsed.success &&
         allowOnce(resetByIp, clientIp(context.request), RESET_IP_LIMIT) &&
         allowOnce(resetByEmail, parsed.value.email, RESET_EMAIL_LIMIT)
+      let mailError: string | null = null
       if (parsed.success && withinLimits) {
         try {
           await auth.api.requestPasswordReset({
             body: { email: parsed.value.email, redirectTo: "/reset-password" },
           })
+          mailError = recentMailFailure()
         } catch (error) {
           console.error("[auth] password reset request failed:", error)
         }
       }
-      // Always show the same response so the endpoint can't probe accounts.
+      // Always show the same response so the endpoint can't probe accounts — except that a real
+      // mail-service failure is shown with its reason so the person knows to retry or contact us.
       return context.render(
         <Document meta={forgotMeta}>
-          <ForgotPage sent />
+          <ForgotPage
+            sent={!mailError}
+            error={mailError ? `We couldn't send the reset email: ${mailError}` : undefined}
+          />
         </Document>,
       )
     },
@@ -815,6 +823,10 @@ export default createController(routes, {
         })
       } catch (error) {
         return renderSettings(context, user, { error: authError(error, "Could not start the email change. Try again."), status: 400 })
+      }
+      const mailError = recentMailFailure()
+      if (mailError) {
+        return renderSettings(context, user, { error: `We couldn't send the verification email to ${newEmail}: ${mailError}`, status: 502 })
       }
       return redirect("/settings?n=email-sent", 303)
     },

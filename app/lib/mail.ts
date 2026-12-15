@@ -22,6 +22,26 @@ export function assertMailConfigured() {
   }
 }
 
+export interface MailResult {
+  ok: boolean
+  /** Why the send failed, safe to show the person who asked for the email. */
+  reason?: string
+}
+
+// The reason the most recent sendMail call failed (or null). Read right after triggering a
+// send — verification, password reset — so the page can say why nothing arrived instead of
+// silently claiming it was sent.
+let lastMailFailure: { reason: string; at: number } | null = null
+
+export function recentMailFailure(maxAgeMs = 60_000): string | null {
+  return lastMailFailure && Date.now() - lastMailFailure.at < maxAgeMs ? lastMailFailure.reason : null
+}
+
+function fail(reason: string): MailResult {
+  lastMailFailure = { reason, at: Date.now() }
+  return { ok: false, reason }
+}
+
 // Accepts "Name <addr@host>" or a bare "addr@host".
 function parseFrom(value: string): { address: string; display_name?: string } {
   const m = value.match(/^\s*(.*?)\s*<([^>]+)>\s*$/)
@@ -32,12 +52,12 @@ function parseFrom(value: string): { address: string; display_name?: string } {
   return { address: value.trim() }
 }
 
-export async function sendMail(opts: { to: string; subject: string; html: string; text?: string }) {
+export async function sendMail(opts: { to: string; subject: string; html: string; text?: string }): Promise<MailResult> {
   const key = process.env.MAILEROO_API_KEY?.trim()
   const from = process.env.MAILEROO_FROM?.trim()
   if (!key || !from) {
     console.warn(`[mail] MAILEROO_API_KEY/MAILEROO_FROM not set — skipping "${opts.subject}" to ${opts.to}`)
-    return false
+    return fail("The mail service is not configured on the server.")
   }
   try {
     const res = await fetch(API, {
@@ -56,12 +76,20 @@ export async function sendMail(opts: { to: string; subject: string; html: string
       }),
     })
     if (!res.ok) {
-      console.error(`[mail] maileroo ${res.status}: ${await res.text()}`)
-      return false
+      const detail = await res.text().catch(() => "")
+      console.error(`[mail] maileroo ${res.status}: ${detail}`)
+      // Maileroo errors are JSON like {"message":"..."} — surface its message when there is one.
+      let reason = `The mail service rejected the email (HTTP ${res.status}).`
+      try {
+        const message = (JSON.parse(detail) as { message?: unknown })?.message
+        if (typeof message === "string" && message.trim()) reason += ` ${message.trim().slice(0, 200)}`
+      } catch {}
+      return fail(reason)
     }
-    return true
+    lastMailFailure = null
+    return { ok: true }
   } catch (error) {
     console.error("[mail] send failed:", error)
-    return false
+    return fail("The mail service could not be reached.")
   }
 }

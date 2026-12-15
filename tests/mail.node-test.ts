@@ -46,7 +46,7 @@ describe("sending mail through Maileroo", () => {
 
   it("sends the right request, splitting 'Name <address>'", async () => {
     const calls = capture(new Response("{}", { status: 200 }))
-    assert.equal(await sendMail({ to: "a@b.test", subject: "Hi", html: "<p>Hello</p>" }), true)
+    assert.equal((await sendMail({ to: "a@b.test", subject: "Hi", html: "<p>Hello</p>" })).ok, true)
     assert.equal(calls[0].url, "https://smtp.maileroo.com/api/v2/emails")
     assert.equal((calls[0].init.headers as Record<string, string>)["X-Api-Key"], "key")
     const body = JSON.parse(String(calls[0].init.body))
@@ -66,20 +66,24 @@ describe("sending mail through Maileroo", () => {
   it("reports failure instead of throwing", async () => {
     mock.method(console, "error", () => {})
     capture(new Response("bad key", { status: 401 }))
-    assert.equal(await sendMail({ to: "a@b.test", subject: "Hi", html: "x" }), false)
+    const rejected = await sendMail({ to: "a@b.test", subject: "Hi", html: "x" })
+    assert.equal(rejected.ok, false)
+    assert.match(rejected.reason ?? "", /HTTP 401/)
     mock.restoreAll()
     mock.method(console, "error", () => {})
     mock.method(globalThis, "fetch", async () => {
       throw new Error("offline")
     })
-    assert.equal(await sendMail({ to: "a@b.test", subject: "Hi", html: "x" }), false)
+    const unreachable = await sendMail({ to: "a@b.test", subject: "Hi", html: "x" })
+    assert.equal(unreachable.ok, false)
+    assert.match(unreachable.reason ?? "", /could not be reached/)
   })
 
   it("skips quietly (and says so) when not configured", async () => {
     delete process.env.MAILEROO_API_KEY
     const warn = mock.method(console, "warn", () => {})
     const calls = capture(new Response("{}"))
-    assert.equal(await sendMail({ to: "a@b.test", subject: "Hi", html: "x" }), false)
+    assert.equal((await sendMail({ to: "a@b.test", subject: "Hi", html: "x" })).ok, false)
     assert.equal(calls.length, 0)
     assert.equal(warn.mock.callCount(), 1)
   })

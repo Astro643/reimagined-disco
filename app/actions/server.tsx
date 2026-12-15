@@ -463,8 +463,8 @@ export async function connectorRequest(context: { request: Request }) {
     html: `<p>Requested connector: <strong>${escapeHtml(name)}</strong></p>`,
     text: `Requested connector: ${name}`,
   })
-  if (!sent) {
-    return Response.json({ detail: "Could not send your request right now. Please try again later." }, { status: 503 })
+  if (!sent.ok) {
+    return Response.json({ detail: `Could not send your request right now. ${sent.reason ?? ""}`.trim() }, { status: 503 })
   }
   return Response.json({ ok: true })
 }
