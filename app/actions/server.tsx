@@ -1281,6 +1281,7 @@ function blueprintJson(row: DagBlueprintRow) {
     version: row.version,
     status: row.status,
     weight: row.weight,
+    scope: row.user_id === "global" ? "global" : "user",
     created_at: row.created_at,
     definition: row.definition,
   }
@@ -1334,7 +1335,13 @@ export async function dagBlueprintCreate(context: { request: Request }) {
     )
   }
   const weight = Math.max(0, Math.min(10_000, Math.floor(Number(body.weight ?? 100)) || 0))
-  const row = await dagStore.createBlueprint(userIdOf(actor), key, definition, weight)
+  // Global blueprints are shared with every user; only the operator key may publish them.
+  const wantsGlobal = body.global === true
+  if (wantsGlobal && actor !== "agent") {
+    return Response.json({ detail: "Only the operator can publish global blueprints." }, { status: 403 })
+  }
+  const owner = wantsGlobal ? "global" : userIdOf(actor)
+  const row = await dagStore.createBlueprint(owner, key, definition, weight)
   return Response.json(blueprintJson(row), { status: 201 })
 }
 
@@ -1343,7 +1350,7 @@ export async function dagBlueprintRetire(context: { request: Request }) {
   if (actor instanceof Response) return actor
   const body = await readJson(context.request)
   const id = typeof body.id === "string" ? body.id : ""
-  const ok = await dagStore.retireBlueprint(id, userIdOf(actor))
+  const ok = await dagStore.retireBlueprint(id, userIdOf(actor), actor === "agent")
   if (!ok) return Response.json({ detail: "Blueprint not found or already retired." }, { status: 404 })
   return Response.json({ ok: true })
 }

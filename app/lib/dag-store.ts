@@ -5,6 +5,11 @@ import type { DagBlueprint, DagBlueprintRow, DagRunNodeState, DagRunRow } from "
 // All DAG persistence. Blueprint rows are versioned: (user_id, key, version) is unique, and a
 // key may hold several `active` versions at once — that is the A/B mechanism: triggering by key
 // picks one active version weighted by `weight`. Retired versions stay for replay of old runs.
+//
+// GLOBAL_OWNER marks shared blueprints: every user sees and can run them, but only the operator
+// can create or retire them. Personal and global versions of the same key compete by weight.
+
+export const GLOBAL_OWNER = "global"
 
 export async function createBlueprint(
   userId: string,
@@ -36,30 +41,32 @@ export async function createBlueprint(
 
 export async function listBlueprints(userId: string): Promise<DagBlueprintRow[]> {
   const rows = await select<Record<string, unknown>>(
-    sql`SELECT * FROM dag_blueprints WHERE user_id = ${userId} ORDER BY key, version DESC`,
+    sql`SELECT * FROM dag_blueprints WHERE (user_id = ${userId} OR user_id = ${GLOBAL_OWNER}) ORDER BY key, version DESC`,
   )
   return rows.map(mapBlueprint)
 }
 
 export async function getBlueprint(id: string, userId: string): Promise<DagBlueprintRow | null> {
   const rows = await select<Record<string, unknown>>(
-    sql`SELECT * FROM dag_blueprints WHERE id = ${id} AND user_id = ${userId}`,
+    sql`SELECT * FROM dag_blueprints WHERE id = ${id} AND (user_id = ${userId} OR user_id = ${GLOBAL_OWNER})`,
   )
   return rows[0] ? mapBlueprint(rows[0]) : null
 }
 
-export async function retireBlueprint(id: string, userId: string): Promise<boolean> {
+export async function retireBlueprint(id: string, userId: string, allowGlobal = false): Promise<boolean> {
   const result = await pool.query(
-    `UPDATE dag_blueprints SET status = 'retired' WHERE id = $1 AND user_id = $2 AND status = 'active'`,
-    [id, userId],
+    `UPDATE dag_blueprints SET status = 'retired'
+     WHERE id = $1 AND status = 'active'
+       AND (user_id = $2 OR ($3 AND user_id = $4))`,
+    [id, userId, allowGlobal, GLOBAL_OWNER],
   )
   return (result.rowCount ?? 0) > 0
 }
 
-// Weighted pick among active versions of a key. weight <= 0 rows never win.
+// Weighted pick among active versions of a key visible to this user (personal + global).
 export async function pickBlueprint(userId: string, key: string): Promise<DagBlueprintRow | null> {
   const rows = (await select<Record<string, unknown>>(
-    sql`SELECT * FROM dag_blueprints WHERE user_id = ${userId} AND key = ${key} AND status = 'active' AND weight > 0`,
+    sql`SELECT * FROM dag_blueprints WHERE (user_id = ${userId} OR user_id = ${GLOBAL_OWNER}) AND key = ${key} AND status = 'active' AND weight > 0`,
   )).map(mapBlueprint)
   if (!rows.length) return null
   const total = rows.reduce((sum, r) => sum + r.weight, 0)

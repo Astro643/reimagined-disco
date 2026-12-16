@@ -1,6 +1,7 @@
-// Seeds starter DAG blueprints for one user. Usage:
-//   DATABASE_URL=... node scripts/seed-dag.mjs <user_id> [user_id2 ...]
-// Idempotent per key+version: skips a blueprint if that user already has the key at the seeded version.
+// Seeds starter DAG blueprints. Usage:
+//   DATABASE_URL=... node scripts/seed-dag.mjs <user_id|global> [user_id|global ...]
+// "global" publishes shared blueprints every user can see and run (operator-only via the API;
+// this script writes directly). Idempotent per owner+key+version.
 
 import { randomUUID } from "node:crypto"
 import pg from "pg"
