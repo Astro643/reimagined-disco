@@ -340,13 +340,14 @@ export function renderTemplate(template: string, scope: SlotScope): string {
 //   or    := and ("||" and)*
 //   and   := unary ("&&" unary)*
 //   unary := "(" or ")" | clause
-//   clause := ref | ref == literal | ref != literal | ref contains literal | ref exists
+//   clause := ref | ref == literal | ref != literal | ref contains literal
+//           | ref not contains literal | ref exists
 //   ref := input.name | nodeId | nodeId.ok | nodeId.output | nodeId.json[.path] | item[.path] | index
 //   literal := bare word | "quoted string" | {{slot}}
 
 type CondNode =
   | { kind: "and" | "or"; children: CondNode[] }
-  | { kind: "clause"; ref: string; op: "truthy" | "eq" | "ne" | "contains" | "exists"; literal?: string }
+  | { kind: "clause"; ref: string; op: "truthy" | "eq" | "ne" | "contains" | "not_contains" | "exists"; literal?: string }
 
 function tokenizeCondition(expr: string): string[] | null {
   const tokens: string[] = []
@@ -443,7 +444,7 @@ function parseCondition(expr: string): { ok: true; ast: CondNode } | { ok: false
     if (ref === undefined || ref === "(" || ref === ")" || ref === "&&" || ref === "||") return null
     if (!/^[a-zA-Z0-9_.[\]]+$/.test(ref)) return null
     const opTok = peek()
-    let op: "truthy" | "eq" | "ne" | "contains" | "exists" = "truthy"
+    let op: "truthy" | "eq" | "ne" | "contains" | "not_contains" | "exists" = "truthy"
     let literal: string | undefined
     if (opTok === "==" || opTok === "!=") {
       op = opTok === "==" ? "eq" : "ne"
@@ -451,11 +452,17 @@ function parseCondition(expr: string): { ok: true; ast: CondNode } | { ok: false
       const lit = eat()
       if (lit === undefined || lit === "(" || lit === ")" || lit === "&&" || lit === "||") return null
       literal = lit
-    } else if (opTok === "contains") {
-      op = "contains"
-      eat()
+    } else if (opTok === "contains" || opTok === "not") {
+      let negate = false
+      if (opTok === "not") {
+        eat()
+        if (peek() !== "contains") return null
+        negate = true
+      }
+      eat() // "contains"
       const lit = eat()
       if (lit === undefined || lit === "(" || lit === ")" || lit === "&&" || lit === "||") return null
+      op = negate ? "not_contains" : "contains"
       literal = lit
     } else if (opTok === "exists") {
       op = "exists"
@@ -499,10 +506,11 @@ function evalClause(c: Extract<CondNode, { kind: "clause" }>, scope: SlotScope):
       return stringifySlot(v) === stringifySlot(literalValue(c.literal, scope))
     case "ne":
       return stringifySlot(v) !== stringifySlot(literalValue(c.literal, scope))
-    case "contains": {
+    case "contains":
+    case "not_contains": {
       const needle = stringifySlot(literalValue(c.literal, scope))
-      if (Array.isArray(v)) return v.some((x) => stringifySlot(x).includes(needle))
-      return stringifySlot(v).includes(needle)
+      const hit2 = Array.isArray(v) ? v.some((x) => stringifySlot(x).includes(needle)) : stringifySlot(v).includes(needle)
+      return c.op === "contains" ? hit2 : !hit2
     }
   }
 }
