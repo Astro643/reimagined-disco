@@ -336,6 +336,30 @@ export default createController(routes, {
     async connectorRequest(context) {
       return serverActions.connectorRequest(context)
     },
+    async dagBlueprints(context) {
+      return serverActions.dagBlueprints(context)
+    },
+    async dagBlueprintCreate(context) {
+      return serverActions.dagBlueprintCreate(context)
+    },
+    async dagBlueprintRetire(context) {
+      return serverActions.dagBlueprintRetire(context)
+    },
+    async dagRunsTrigger(context) {
+      return serverActions.dagRunsTrigger(context)
+    },
+    async dagRunsList(context) {
+      return serverActions.dagRunsList(context)
+    },
+    async dagRunStatus(context) {
+      return serverActions.dagRunStatus(context)
+    },
+    async dagRunReplay(context) {
+      return serverActions.dagRunReplay(context)
+    },
+    async dagRunCancel(context) {
+      return serverActions.dagRunCancel(context)
+    },
     async uploadsCreate(context) {
       return serverActions.uploadsCreate(context)
     },

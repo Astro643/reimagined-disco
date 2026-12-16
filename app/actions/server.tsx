@@ -1241,3 +1241,191 @@ export async function downloadRunOutput(context: { request: Request; params: { r
     },
   })
 }
+
+// ---------------------------------------------------------------------------
+// DAG blueprints + runs: pre-authored deterministic workflows. See app/lib/dag.ts
+// for the schema. Blueprints are per-user, versioned by (key, version); several
+// active versions of one key give weighted A/B selection at trigger time.
+// ---------------------------------------------------------------------------
+
+import * as dagStore from "../lib/dag-store.ts"
+import { validateBlueprint, checkConditionSyntax, type DagBlueprint, type DagBlueprintRow, type DagRunNodeState, type DagRunRow } from "../lib/dag.ts"
+import { startDagRun } from "../lib/dag-runner.ts"
+import type { AgentToolContext } from "../lib/agent-tools.ts"
+
+const DAG_KEY_RE = /^[a-zA-Z][a-zA-Z0-9_-]{0,63}$/
+
+function dagToolCtx(actor: SessionUser | "agent", runId: string, guildId: string | null): AgentToolContext {
+  const kind = planKindOf(actor)
+  return {
+    runId,
+    userId: userIdOf(actor),
+    guildId,
+    plan: actor === "agent" ? "operator" : (kind ?? "free"),
+    free: kind === "free",
+  }
+}
+
+async function dagGuildFor(actor: SessionUser | "agent"): Promise<string | null> {
+  try {
+    return (await discordLinkFor(userIdOf(actor)))?.guild_id ?? null
+  } catch {
+    return null
+  }
+}
+
+function blueprintJson(row: DagBlueprintRow) {
+  return {
+    id: row.id,
+    key: row.key,
+    version: row.version,
+    status: row.status,
+    weight: row.weight,
+    created_at: row.created_at,
+    definition: row.definition,
+  }
+}
+
+function runJson(run: DagRunRow, nodes?: DagRunNodeState[]) {
+  return {
+    id: run.id,
+    blueprint_id: run.blueprint_id,
+    blueprint_key: run.blueprint_key,
+    blueprint_version: run.blueprint_version,
+    inputs: run.inputs,
+    status: run.status,
+    result: run.result ?? null,
+    error: run.error ?? null,
+    created_at: run.created_at,
+    updated_at: run.updated_at,
+    ...(nodes ? { nodes } : {}),
+  }
+}
+
+export async function dagBlueprints(context: { request: Request }) {
+  const actor = await actorOrDeny(context.request)
+  if (actor instanceof Response) return actor
+  const rows = await dagStore.listBlueprints(userIdOf(actor))
+  return Response.json({ blueprints: rows.map(blueprintJson) })
+}
+
+export async function dagBlueprintCreate(context: { request: Request }) {
+  const actor = await actorOrDeny(context.request)
+  if (actor instanceof Response) return actor
+  const body = await readJson(context.request)
+  const key = typeof body.key === "string" ? body.key.trim() : ""
+  if (!DAG_KEY_RE.test(key)) {
+    return Response.json({ detail: "key must start with a letter and use letters, digits, _ or - (max 64)." }, { status: 400 })
+  }
+  const checked = validateBlueprint(body.definition)
+  if (!checked.ok) return Response.json({ detail: checked.error }, { status: 400 })
+  const definition: DagBlueprint = checked.blueprint
+  // Conditions inside args-adjacent fields were validated; double-check `if` expressions parse.
+  for (const node of definition.nodes) {
+    if (node.if && checkConditionSyntax(node.if)) {
+      return Response.json({ detail: `node "${node.id}": bad condition` }, { status: 400 })
+    }
+  }
+  const kind = planKindOf(actor)
+  if (kind === "free" && definition.nodes.some((n) => PREMIUM_TOOLS.has(n.tool))) {
+    return Response.json(
+      { detail: "Browser automation and deep research require a Trial plan." },
+      { status: 403 },
+    )
+  }
+  const weight = Math.max(0, Math.min(10_000, Math.floor(Number(body.weight ?? 100)) || 0))
+  const row = await dagStore.createBlueprint(userIdOf(actor), key, definition, weight)
+  return Response.json(blueprintJson(row), { status: 201 })
+}
+
+export async function dagBlueprintRetire(context: { request: Request }) {
+  const actor = await actorOrDeny(context.request)
+  if (actor instanceof Response) return actor
+  const body = await readJson(context.request)
+  const id = typeof body.id === "string" ? body.id : ""
+  const ok = await dagStore.retireBlueprint(id, userIdOf(actor))
+  if (!ok) return Response.json({ detail: "Blueprint not found or already retired." }, { status: 404 })
+  return Response.json({ ok: true })
+}
+
+export async function dagRunsTrigger(context: { request: Request }) {
+  const actor = await actorOrDeny(context.request)
+  if (actor instanceof Response) return actor
+  const body = await readJson(context.request)
+  const userId = userIdOf(actor)
+  const inputs = (typeof body.inputs === "object" && body.inputs !== null && !Array.isArray(body.inputs)
+    ? body.inputs
+    : {}) as Record<string, unknown>
+
+  let blueprint: DagBlueprintRow | null = null
+  if (typeof body.blueprint_id === "string" && body.blueprint_id) {
+    blueprint = await dagStore.getBlueprint(body.blueprint_id, userId)
+    if (!blueprint) return Response.json({ detail: "Blueprint not found." }, { status: 404 })
+    if (blueprint.status !== "active" && body.allow_retired !== true) {
+      return Response.json({ detail: "That blueprint version is retired; pass allow_retired to run it anyway." }, { status: 409 })
+    }
+  } else {
+    const key = typeof body.key === "string" ? body.key.trim() : ""
+    if (!DAG_KEY_RE.test(key)) {
+      return Response.json({ detail: "Provide key (blueprint match) or blueprint_id." }, { status: 400 })
+    }
+    blueprint = await dagStore.pickBlueprint(userId, key)
+    if (!blueprint) return Response.json({ detail: `No active blueprint named "${key}".` }, { status: 404 })
+  }
+
+  const kind = planKindOf(actor)
+  if (kind === "free" && blueprint.definition.nodes.some((n) => PREMIUM_TOOLS.has(n.tool))) {
+    return Response.json({ detail: "That blueprint uses tools requiring a Trial plan." }, { status: 403 })
+  }
+
+  const run = await dagStore.createRun(userId, blueprint, inputs)
+  const guildId = await dagGuildFor(actor)
+  startDagRun(run.id, dagToolCtx(actor, run.id, guildId))
+  return Response.json(runJson(run), { status: 201 })
+}
+
+export async function dagRunsList(context: { request: Request }) {
+  const actor = await actorOrDeny(context.request)
+  if (actor instanceof Response) return actor
+  const runs = await dagStore.listRuns(userIdOf(actor))
+  return Response.json({ runs: runs.map((r) => runJson(r)) })
+}
+
+export async function dagRunStatus(context: { request: Request; params: { id: string } }) {
+  const actor = await actorOrDeny(context.request)
+  if (actor instanceof Response) return actor
+  const run = await dagStore.getRun(context.params.id, userIdOf(actor))
+  if (!run) return Response.json({ detail: "Run not found." }, { status: 404 })
+  const nodes = await dagStore.listRunNodes(run.id)
+  return Response.json(runJson(run, nodes))
+}
+
+export async function dagRunReplay(context: { request: Request; params: { id: string } }) {
+  const actor = await actorOrDeny(context.request)
+  if (actor instanceof Response) return actor
+  const userId = userIdOf(actor)
+  const old = await dagStore.getRun(context.params.id, userId)
+  if (!old) return Response.json({ detail: "Run not found." }, { status: 404 })
+  const blueprint = await dagStore.getBlueprint(old.blueprint_id, userId)
+  if (!blueprint) return Response.json({ detail: "The blueprint version this run used no longer exists." }, { status: 404 })
+  const body = await readJson(context.request)
+  const inputs = (typeof body.inputs === "object" && body.inputs !== null && !Array.isArray(body.inputs)
+    ? (body.inputs as Record<string, unknown>)
+    : old.inputs) as Record<string, unknown>
+  const kind = planKindOf(actor)
+  if (kind === "free" && blueprint.definition.nodes.some((n) => PREMIUM_TOOLS.has(n.tool))) {
+    return Response.json({ detail: "That blueprint uses tools requiring a Trial plan." }, { status: 403 })
+  }
+  const run = await dagStore.createRun(userId, blueprint, inputs)
+  const guildId = await dagGuildFor(actor)
+  startDagRun(run.id, dagToolCtx(actor, run.id, guildId))
+  return Response.json(runJson(run), { status: 201 })
+}
+
+export async function dagRunCancel(context: { request: Request; params: { id: string } }) {
+  const actor = await actorOrDeny(context.request)
+  if (actor instanceof Response) return actor
+  const ok = await dagStore.requestCancel(context.params.id, userIdOf(actor))
+  if (!ok) return Response.json({ detail: "Run not found or already finished." }, { status: 404 })
+  return Response.json({ ok: true })
+}

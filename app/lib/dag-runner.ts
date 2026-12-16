@@ -1,0 +1,248 @@
+import { executeAgentTool, type AgentToolContext, type AgentToolCall } from "./agent-tools.ts"
+import {
+  evalCondition,
+  renderTemplate,
+  resolveArgs,
+  resolveForeach,
+  topoLevels,
+  type DagBlueprint,
+  type DagNode,
+  type DagRunRow,
+  type SlotScope,
+} from "./dag.ts"
+import {
+  finishRun,
+  getBlueprint,
+  getRun,
+  isCancelRequested,
+  updateNodeState,
+} from "./dag-store.ts"
+
+// Executes one dag_runs row to completion in-process (same model as runner.ts: durable state in
+// Postgres, live progress only via polling). Nodes dispatch through executeAgentTool so plan
+// scope, credit charges and output clipping are identical to agent runs. A restart mid-run
+// leaves the row "processing"; resumeDagRuns() picks those up at boot.
+
+const MAX_TOOL_OUTPUT_STORE = 8000
+const clip = (s: string, max: number) => (s.length > max ? s.slice(0, max) : s)
+
+interface NodeResult {
+  ok: boolean
+  output: string
+  json?: unknown
+  skipped?: boolean
+  attempts: number
+}
+
+export interface DagRunOutcome {
+  status: "completed" | "failed" | "cancelled"
+  output?: string
+  error?: string
+}
+
+function sleep(ms: number) {
+  return new Promise((resolve) => setTimeout(resolve, ms))
+}
+
+async function runNode(
+  node: DagNode,
+  scope: SlotScope,
+  ctx: AgentToolContext,
+  runId: string,
+): Promise<NodeResult> {
+  const attempts = Math.max(1, Math.min(5, node.retry?.attempts ?? 1))
+  const backoff = Math.min(10_000, Math.max(0, node.retry?.backoff_ms ?? 500))
+  let last: NodeResult = { ok: false, output: "", attempts: 0 }
+
+  const iterations: { item?: unknown; index?: number }[] = node.foreach
+    ? (resolveForeach(node.foreach, scope) ?? []).map((item, index) => ({ item, index }))
+    : [{}]
+
+  // foreach over a missing/empty source is a skip, not a failure.
+  if (node.foreach && !iterations.length) {
+    return { ok: true, output: "", json: [], skipped: true, attempts: 0 }
+  }
+
+  const collected: unknown[] = []
+  let allOk = true
+  let combined = ""
+
+  for (const it of iterations) {
+    const inner: SlotScope = { ...scope, item: it.item, index: it.index }
+    const args = resolveArgs(node.args ?? {}, inner)
+    const call: AgentToolCall = {
+      tool: node.tool,
+      label: node.label ?? node.id,
+      arguments: (typeof args === "object" && args !== null ? args : {}) as Record<string, unknown>,
+    }
+    let result = { ok: false, output: "" }
+    for (let attempt = 1; attempt <= attempts; attempt++) {
+      last.attempts = attempt
+      result = await executeAgentTool(call, ctx)
+      if (result.ok) break
+      if (attempt < attempts && backoff > 0) await sleep(backoff * 2 ** (attempt - 1))
+    }
+    last.ok = result.ok
+    last.output = clip(result.output, MAX_TOOL_OUTPUT_STORE)
+    if (!result.ok) allOk = false
+    const parsed = tryParseJson(result.output)
+    collected.push(parsed !== undefined ? parsed : result.output)
+    combined += (combined ? "\n" : "") + result.output
+    if (await isCancelRequested(runId)) {
+      return { ok: false, output: combined, attempts: last.attempts, json: collected.length > 1 ? collected : collected[0] }
+    }
+  }
+
+  const single = iterations.length === 1
+  return {
+    ok: allOk,
+    output: clip(combined, MAX_TOOL_OUTPUT_STORE),
+    json: single ? collected[0] : collected,
+    attempts: last.attempts,
+  }
+}
+
+function tryParseJson(text: string): unknown {
+  const t = text.trim()
+  if (!t || !["{", "[", '"', "t", "f", "n"].includes(t[0])) return undefined
+  try {
+    return JSON.parse(t)
+  } catch {
+    return undefined
+  }
+}
+
+// Runs the blueprint stored on the run row. Safe to call once per run id; concurrent calls for
+// the same run would double-execute tools, so callers must guarantee single dispatch.
+export async function executeDagRun(runId: string, ctx: AgentToolContext): Promise<DagRunOutcome> {
+  const run = await getRun(runId)
+  if (!run) return { status: "failed", error: "run not found" }
+  if (run.status !== "processing") return { status: run.status, error: run.error }
+
+  const blueprintRow = await getBlueprint(run.blueprint_id, run.user_id)
+  if (!blueprintRow) {
+    await finishRun(runId, "failed", undefined, "blueprint version no longer exists")
+    return { status: "failed", error: "blueprint version no longer exists" }
+  }
+  const blueprint: DagBlueprint = blueprintRow.definition
+  const levels = topoLevels(blueprint.nodes)
+
+  // Inputs: declared spec defaults applied, undeclared inputs dropped, types coerced lightly.
+  const inputs: Record<string, unknown> = {}
+  for (const [name, spec] of Object.entries(blueprint.inputs ?? {})) {
+    let v = run.inputs?.[name]
+    if (v === undefined || v === null || v === "") v = spec.default
+    if (v === undefined) continue
+    if (spec.type === "number") v = Number(v)
+    if (spec.type === "boolean") v = v === true || v === "true" || v === 1 || v === "1"
+    inputs[name] = v
+  }
+
+  const scope: SlotScope = { inputs, nodes: new Map() }
+  const nodeResults: Record<string, { ok: boolean; output?: string; skipped?: boolean; attempts?: number }> = {}
+  let cancelled = false
+  let failed = false
+
+  for (const level of levels) {
+    if (cancelled || failed) break
+    if (await isCancelRequested(runId)) {
+      cancelled = true
+      break
+    }
+    // Sequential within a level would be safer for rate limits, but the engine's contract is
+    // parallel branches; executeAgentTool calls are independent tool invocations.
+    await Promise.all(
+      level.map(async (node) => {
+        if (cancelled || failed) return
+        const deps = node.needs ?? []
+        const depFailed = deps.some((d) => {
+          const r = scope.nodes.get(d)
+          return r !== undefined && !r.ok && !r.skipped
+        })
+        const depSkipped = deps.some((d) => scope.nodes.get(d)?.skipped)
+        const depMissing = deps.some((d) => !scope.nodes.get(d))
+
+        let skipped = false
+        let reason = ""
+        // A node with no explicit `if` inherits safety: any dep that failed or was skipped
+        // skips it too, so empty outputs never flow downstream silently. With an `if`, the
+        // condition decides — that is how fallback branches (`if: "search.ok == false"`) work.
+        if (depMissing || depFailed || depSkipped) {
+          if (node.if === undefined) {
+            skipped = true
+            reason = depMissing ? "dependency did not run" : depFailed ? "dependency failed" : "dependency skipped"
+          }
+        }
+        if (!skipped && node.if !== undefined && !evalCondition(node.if, scope)) {
+          skipped = true
+          reason = "condition not met"
+        }
+        if (skipped) {
+          scope.nodes.set(node.id, { ok: false, output: "", json: undefined, skipped: true })
+          nodeResults[node.id] = { ok: false, output: "", skipped: true, attempts: 0 }
+          await updateNodeState(runId, node.id, { status: "skipped", finished_at: new Date().toISOString() })
+          return
+        }
+
+        await updateNodeState(runId, node.id, { status: "running", started_at: new Date().toISOString() })
+        const result = await runNode(node, scope, { ...ctx, runId }, runId)
+        scope.nodes.set(node.id, { ok: result.ok, output: result.output, json: result.json, skipped: result.skipped === true })
+        nodeResults[node.id] = {
+          ok: result.ok,
+          output: result.output || undefined,
+          skipped: result.skipped === true || undefined,
+          attempts: result.attempts,
+        }
+        await updateNodeState(runId, node.id, {
+          status: result.skipped ? "skipped" : result.ok ? "ok" : "failed",
+          attempts: result.attempts,
+          output: result.output || null,
+          error: result.ok ? null : clip(result.output, 400) || "node failed",
+          finished_at: new Date().toISOString(),
+        })
+        if (!result.ok && result.skipped !== true) failed = true
+      }),
+    )
+  }
+
+  if (cancelled || (await isCancelRequested(runId))) {
+    await finishRun(runId, "cancelled", { nodes: nodeResults }, "cancelled by user")
+    return { status: "cancelled" }
+  }
+  if (failed) {
+    await finishRun(runId, "failed", { nodes: nodeResults }, "one or more nodes failed")
+    return { status: "failed", error: "one or more nodes failed" }
+  }
+
+  let output: string | undefined
+  if (blueprint.output?.node) {
+    const n = scope.nodes.get(blueprint.output.node)
+    output = n?.output
+  } else if (blueprint.output?.template) {
+    output = renderTemplate(blueprint.output.template, scope)
+  }
+  await finishRun(runId, "completed", { output, nodes: nodeResults })
+  return { status: "completed", output }
+}
+
+export function startDagRun(runId: string, ctx: AgentToolContext) {
+  void executeDagRun(runId, ctx).catch(async (error) => {
+    console.error(`dag run ${runId} failed:`, error)
+    await finishRun(runId, "failed", undefined, error instanceof Error ? error.message : String(error)).catch(() => {})
+  })
+}
+
+// Boot-time resume: runs left "processing" by a restart re-execute from scratch. Node-level
+// resume is deliberately not implemented — tool calls are not idempotent, so a re-run is safer
+// than guessing which side effects already happened. The run row is overwritten, not duplicated.
+export async function resumeDagRuns(ctxFor: (userId: string) => Promise<AgentToolContext>) {
+  const { select } = await import("./db.ts")
+  const { sql } = await import("remix/data-table")
+  const rows = await select<{ id: string; user_id: string }>(
+    sql`SELECT id, user_id FROM dag_runs WHERE status = 'processing' ORDER BY created_at LIMIT 20`,
+  )
+  for (const row of rows) {
+    const ctx = await ctxFor(row.user_id).catch(() => null)
+    if (ctx) startDagRun(row.id, ctx)
+  }
+}

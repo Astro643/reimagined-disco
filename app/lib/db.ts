@@ -239,6 +239,47 @@ const DDL = [
       anchored_at timestamptz NOT NULL DEFAULT now()
     )
   `,
+  `    CREATE TABLE IF NOT EXISTS dag_blueprints (
+      id text PRIMARY KEY,
+      user_id text NOT NULL,
+      key text NOT NULL,
+      version integer NOT NULL,
+      status text NOT NULL DEFAULT 'active',
+      weight integer NOT NULL DEFAULT 100,
+      definition jsonb NOT NULL,
+      created_at timestamptz NOT NULL DEFAULT now(),
+      UNIQUE (user_id, key, version)
+    )
+  `,
+  `CREATE INDEX IF NOT EXISTS dag_blueprints_user_key ON dag_blueprints (user_id, key, status)`,
+  `    CREATE TABLE IF NOT EXISTS dag_runs (
+      id text PRIMARY KEY,
+      user_id text NOT NULL,
+      blueprint_id text NOT NULL,
+      blueprint_key text NOT NULL,
+      blueprint_version integer NOT NULL,
+      inputs jsonb NOT NULL,
+      status text NOT NULL DEFAULT 'processing',
+      result jsonb,
+      error text,
+      cancel_requested boolean NOT NULL DEFAULT false,
+      created_at timestamptz NOT NULL DEFAULT now(),
+      updated_at timestamptz NOT NULL DEFAULT now()
+    )
+  `,
+  `CREATE INDEX IF NOT EXISTS dag_runs_user ON dag_runs (user_id, created_at)`,
+  `    CREATE TABLE IF NOT EXISTS dag_run_nodes (
+      run_id text NOT NULL,
+      node_id text NOT NULL,
+      status text NOT NULL DEFAULT 'pending',
+      attempts integer NOT NULL DEFAULT 0,
+      output text,
+      error text,
+      started_at timestamptz,
+      finished_at timestamptz,
+      PRIMARY KEY (run_id, node_id)
+    )
+  `,
 ]
 
 export async function initDb() {

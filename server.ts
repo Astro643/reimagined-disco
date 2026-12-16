@@ -3,8 +3,10 @@ import { serve } from "remix/node-fetch-server"
 import { auth } from "./app/lib/auth.ts"
 import { registerDiscordCommands } from "./app/lib/discord.ts"
 import { assertMailConfigured } from "./app/lib/mail.ts"
-import { expireTrials, initDb, pool, purgeStale } from "./app/lib/db.ts"
+import { expireTrials, initDb, pool, purgeStale, discordLinkFor, getPlanInfo, OPERATOR_USER_ID } from "./app/lib/db.ts"
+import { planKind } from "./app/lib/tier.ts"
 import { resumeRuns } from "./app/lib/runner.ts"
+import { resumeDagRuns } from "./app/lib/dag-runner.ts"
 import { sweepSchedules } from "./app/lib/scheduler.ts"
 import { assets } from "./app/assets.ts"
 import { router } from "./app/router.ts"
@@ -33,6 +35,20 @@ async function boot() {
       await initDb()
       await purge()
       await resumeRuns()
+      await resumeDagRuns(async (userId) => {
+        const [link, planInfo] = await Promise.all([
+          discordLinkFor(userId).catch(() => null),
+          getPlanInfo(userId).catch(() => null),
+        ])
+        const kind = userId === OPERATOR_USER_ID ? "operator" : (planKind(planInfo) ?? "free")
+        return {
+          userId,
+          runId: "",
+          guildId: link?.guild_id ?? null,
+          plan: kind,
+          free: kind === "free",
+        }
+      })
       void sweep()
       return
     } catch (error) {
