@@ -32,6 +32,7 @@ import { AboutPage, meta as aboutMeta } from "../pages/about.tsx"
 import { AnnouncementsPage, meta as announcementsMeta } from "../pages/announcements.tsx"
 import { DocsPage, meta as docsMeta } from "../pages/docs.tsx"
 import { ForgotPage, meta as forgotMeta } from "../pages/forgot.tsx"
+import { ConnectAppPage, meta as connectAppMeta } from "../pages/connect-app.tsx"
 import { HomePage, meta as homeMeta } from "../pages/home.tsx"
 import { LoginPage, meta as loginMeta } from "../pages/login.tsx"
 import { NotFoundPage, meta as notFoundMeta } from "../pages/not-found.tsx"
@@ -228,7 +229,12 @@ async function renderSettings(
   if (composioEnabled()) {
     try {
       const composio = await import("../lib/composio.ts")
-      const status = await composio.appStatus(user.id, appActor)
+      // The Composio SDK has no request timeout: a slow or hung API call would otherwise hold the
+      // whole Settings page blank. Bound it — on timeout the catch below renders the page anyway
+      // with the appsError note, and the in-flight call still warms the caches for the next load.
+      const bounded = <T,>(promise: Promise<T>) =>
+        Promise.race([promise, new Promise<never>((_, reject) => setTimeout(() => reject(new Error("Composio timed out")), 8_000))])
+      const status = await bounded(composio.appStatus(user.id, appActor))
       apps = status.map((entry) => ({
         toolkit: entry.toolkit,
         connected: entry.connectionId !== null || entry.noAuth === true,
@@ -236,7 +242,7 @@ async function renderSettings(
       }))
       // The catalog doubles as the display-name source for every plan (cached ~10 min in composio.ts);
       // list-scoped plans just don't get the connect picker.
-      appCatalog = await composio.toolkitCatalog().catch(() => null)
+      appCatalog = await bounded(composio.toolkitCatalog()).catch(() => null)
     } catch (error) {
       console.error("connected apps lookup failed:", error)
       appsError = true
@@ -744,6 +750,22 @@ export default createController(routes, {
         return renderSettings(context, user, { error: "Too many attempts. Try again in a few minutes.", status: 429 })
       }
       const app = new URL(context.request.url).searchParams.get("app") ?? ""
+      // One explicit step before leaving for the provider's OAuth page: the first visit shows a
+      // confirmation card; only ?confirm=1 (same-origin link from that card) performs the redirect.
+      if (app && new URL(context.request.url).searchParams.get("confirm") !== "1") {
+        let name = app
+        try {
+          const composio = await import("../lib/composio.ts")
+          name = (await composio.toolkitCatalog()).find((entry) => entry.slug === app.toLowerCase())?.name ?? app
+        } catch {
+          // catalog lookup is cosmetic — the slug still identifies the app
+        }
+        return context.render(
+          <Document meta={connectAppMeta}>
+            <ConnectAppPage app={app} name={name} />
+          </Document>,
+        )
+      }
       console.info(`[settings] app connect start: ${app} (user ${user.id})`)
       try {
         const base = (process.env.BETTER_AUTH_URL ?? new URL(context.request.url).origin).replace(/\/+$/, "")

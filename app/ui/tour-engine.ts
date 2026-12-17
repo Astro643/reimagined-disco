@@ -163,7 +163,9 @@ export function startTour(): () => void {
     const { tourAct, practiceAct, answer } = hit.dataset
     if (tourAct === "next" || tourAct === "skip") return go(1)
     if (tourAct === "back") return go(-1)
-    if (practiceAct) s.practice = practiceAct
+    // The Stop button says "stop" but the panel/state is "stopped" — normalize so the
+    // stopped panel shows and the practice task counts as finished.
+    if (practiceAct) s.practice = practiceAct === "stop" ? "stopped" : practiceAct
     else if (answer) {
       const id = hit.closest<HTMLElement>("[data-question]")?.dataset.question ?? ""
       const list = answer === "right" ? s.picks : s.wrong
