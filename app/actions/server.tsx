@@ -6,7 +6,7 @@ import { effectivePlan, planKind } from "../lib/tier.ts"
 import { creditBalances, debitCredits, estimatePlanCents, recentDebits } from "../lib/credits.ts"
 import { cleanMessages, validChatId } from "../lib/chat-history.ts"
 import { ping } from "../lib/store.ts"
-import { generateAgentPlan, MAX_PLAN_FILES, parseAgentPlanInput, parseToolsOff, safeUploadName, type AgentPlan, type PlanFile } from "../lib/agent.ts"
+import { generateAgentPlan, MAX_PLAN_FILES, parseAgentPlanInput, parseToolsOff, safeUploadName, type AgentBlueprintPlan, type AgentPlan, type PlanFile } from "../lib/agent.ts"
 import { announceLink, discordConfigured, fetchBotGuild, inviteUrl, normalizeCode } from "../lib/discord.ts"
 import { PREMIUM_TOOLS } from "../lib/agent-tools.ts"
 import { appsForPlanning, composioEnabled, composioScope } from "../lib/composio-config.ts"
@@ -76,6 +76,7 @@ import {
 import {
   findUnknownReferences,
   unknownReferenceMessage,
+  resolveBlueprintInputs,
   resolvePlanReferences,
   unresolvedReferenceMessage,
 } from "../lib/plan-check.ts"
@@ -321,6 +322,8 @@ export async function agentPreview(context: { request: Request }) {
       apps: actor === "agent" ? undefined : await appsForPlanning(userIdOf(actor), free ? "free" : "trial"),
       credits: actor === "agent" ? undefined : { userId: userIdOf(actor), plan: planKindOf(actor) ?? "free" },
       guildEntities: guildId ? () => fetchGuildEntities(guildId) : undefined,
+      // Saved automations the model may route to instead of writing steps (see blueprintsNote).
+      blueprints: await blueprintCatalogFor(userIdOf(actor), prompt).catch(() => undefined),
     }
     const result = await generateAgentPlan(prompt, planOpts)
     // The runner enforces both for the whole run, so they travel inside the plan.
@@ -575,7 +578,12 @@ export async function chatSave(context: { request: Request }) {
 // The console expects {complete, agent_plan, question}; the agent returns
 // {type:"plan"|"answer"}. Map between the two contracts here — only the
 // summary is shown to the user; the full plan travels inside agent_plan.
-function agentPlanResponse(result: AgentPlan | { type: "answer"; answer: string }, estimateCents?: number) {
+// Compact catalog the planner uses to recognize "run the morning brief" style requests. Scored
+// against the prompt and capped — the library can grow without taxing every preview; the
+// formatting lives in dag-store so the scheduler builds the identical list.
+const blueprintCatalogFor = (userId: string, prompt: string) => dagStore.blueprintCatalogForPrompt(userId, prompt)
+
+function agentPlanResponse(result: AgentPlan | AgentBlueprintPlan | { type: "answer"; answer: string }, estimateCents?: number) {
   if (result.type === "answer") {
     return Response.json({ complete: false, incomplete: true, question: result.answer })
   }
@@ -593,6 +601,10 @@ export async function agentExecute(context: { request: Request }) {
   const body = await readJson(context.request)
   const plan = parseAgentPlanInput(body.agent_plan)
   if (!plan) return Response.json({ detail: "a valid agent_plan from preview is required" }, { status: 400 })
+
+  // The planner named a saved automation: run the real DAG so conditions, foreach, retry and
+  // versioning all apply — this is not a translation into agent steps.
+  if (plan.type === "blueprint") return executeAgentBlueprint(actor, plan)
 
   const runId = crypto.randomUUID()
   const userId = userIdOf(actor)
@@ -635,11 +647,59 @@ export async function agentExecute(context: { request: Request }) {
   }
 }
 
+// Blueprint chosen at preview: startBlueprintRun owns blueprint lookup, plan gating, input
+// coercion and the free-plan premium check. Discord names in inputs ("#general", "@user") resolve
+// against the live guild exactly like plan-step references, so a bad name becomes a 422 question
+// before anything runs.
+async function executeAgentBlueprint(actor: SessionUser | "agent", plan: AgentBlueprintPlan) {
+  const userId = userIdOf(actor)
+  const guildId = await dagGuildFor(actor)
+  const entities = guildId ? await fetchGuildEntities(guildId).catch(() => null) : null
+  const resolveInputs: BlueprintInputResolver | undefined = entities
+    ? async (inputs) => resolveBlueprintInputs(inputs, entities)
+    : undefined
+  const started = await startBlueprintRun({
+    userId,
+    key: plan.key,
+    inputs: plan.inputs,
+    ctx: dagToolCtx(actor, "", guildId),
+    resolveInputs,
+  })
+  if (!started.ok) return Response.json({ detail: started.detail }, { status: started.status })
+  return Response.json({ command_id: started.run.id, status: "processing" })
+}
+
 export async function getStatus(context: { request: Request; params: { id: string } }) {
   // ownedRun has just read the row, so there is no need to query it a second time.
   const run = await ownedRun(context.request, context.params.id)
-  if (run instanceof Response) return run
+  if (run instanceof Response) {
+    // Blueprint runs live in dag_runs, not runs — the Console polls one status endpoint for both.
+    const dag = await ownedDagRun(context.request, context.params.id)
+    if (dag instanceof Response) return run
+    return Response.json(formatDagAgentStatus(dag))
+  }
   return Response.json({ ...formatRun(run), outputs: await listRunOutputs(run.id, run.user_id) })
+}
+
+async function ownedDagRun(request: Request, id: string): Promise<DagRunRow | Response> {
+  const actor = await actorOrDeny(request)
+  if (actor instanceof Response) return actor
+  const run = await dagStore.getRun(id, userIdOf(actor)).catch(() => null)
+  if (!run) return Response.json({ detail: "Request not found." }, { status: 404 })
+  return run
+}
+
+// Same envelope the Console expects from formatRun, sourced from a dag_runs row.
+function formatDagAgentStatus(run: DagRunRow) {
+  const out: Record<string, unknown> = { id: run.id, status: run.status }
+  if (run.status === "completed") {
+    out.result = run.result?.output?.trim() || "Done."
+  } else if (run.status === "failed") {
+    out.error = run.error || "Something went wrong."
+  } else if (run.status === "cancelled") {
+    out.result = "Cancelled by the user."
+  }
+  return out
 }
 
 const FINAL_RUN_STATUSES = new Set(["completed", "failed", "cancelled"])
@@ -737,7 +797,16 @@ export async function streamRun(context: { request: Request; params: { id: strin
 
 export async function cancelRun(context: { request: Request; params: { id: string } }) {
   const run = await ownedRun(context.request, context.params.id)
-  if (run instanceof Response) return run
+  if (run instanceof Response) {
+    // Blueprint runs live in dag_runs; requestCancel is cooperative — the runner checks the flag
+    // between nodes, so a mid-flight automation still finishes its current node first.
+    const actor = await actorOrDeny(context.request)
+    if (actor instanceof Response) return actor
+    const dag = await dagStore.getRun(context.params.id, userIdOf(actor)).catch(() => null)
+    if (!dag) return run
+    const ok = await dagStore.requestCancel(context.params.id, userIdOf(actor))
+    return Response.json({ id: dag.id, status: ok ? "cancelled" : dag.status })
+  }
   try {
     const cancelled = await requestRunCancel(run.id)
     resolveRunControl(run.id)
@@ -1250,7 +1319,7 @@ export async function downloadRunOutput(context: { request: Request; params: { r
 
 import * as dagStore from "../lib/dag-store.ts"
 import { validateBlueprint, checkConditionSyntax, type DagBlueprint, type DagBlueprintRow, type DagRunNodeState, type DagRunRow } from "../lib/dag.ts"
-import { startDagRun } from "../lib/dag-runner.ts"
+import { startBlueprintRun, startDagRun, type BlueprintInputResolver } from "../lib/dag-runner.ts"
 import type { AgentToolContext } from "../lib/agent-tools.ts"
 
 const DAG_KEY_RE = /^[a-zA-Z][a-zA-Z0-9_-]{0,63}$/

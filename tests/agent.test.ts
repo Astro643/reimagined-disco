@@ -124,16 +124,18 @@ describe("parseAgentPlanInput memory fields", () => {
       todos: { done: [], remaining: ["post welcome"], blocked: [] },
       scratchpad: "general = #general",
     })
-    assert.equal(plan?.answer, "posted the welcome in #general")
+    if (plan?.type !== "plan") assert.fail("expected a plan")
+    assert.equal(plan.answer, "posted the welcome in #general")
     assert.deepEqual(plan?.todos, { done: [], remaining: ["post welcome"], blocked: [] })
     assert.equal(plan?.scratchpad, "general = #general")
   })
 
   it("leaves the memory fields undefined when absent or malformed", () => {
     const plan = parseAgentPlanInput({ ...PLAN, todos: "junk", scratchpad: 7, answer: "   " })
-    assert.equal(plan?.todos, undefined)
-    assert.equal(plan?.scratchpad, undefined)
-    assert.equal(plan?.answer, undefined)
+    if (plan?.type !== "plan") assert.fail("expected a plan")
+    assert.equal(plan.todos, undefined)
+    assert.equal(plan.scratchpad, undefined)
+    assert.equal(plan.answer, undefined)
   })
 
   it("still requires a prompt and valid steps", () => {
@@ -179,8 +181,9 @@ describe("Code and Subagents toggles", () => {
       off: ["subagents", "nope"],
       files: [{ id, name: "a.csv" }],
     })
-    assert.deepEqual(plan?.off, ["subagents"])
-    assert.deepEqual(plan?.files, [{ id, name: "a.csv" }])
+    if (plan?.type !== "plan") assert.fail("expected a plan")
+    assert.deepEqual(plan.off, ["subagents"])
+    assert.deepEqual(plan.files, [{ id, name: "a.csv" }])
   })
 })
 

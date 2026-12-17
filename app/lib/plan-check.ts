@@ -130,3 +130,32 @@ export function nameMap(entities: GuildEntities): Record<string, string> {
   for (const b of entities.bans) names[b.id] ??= `@${b.name} (banned)`
   return names
 }
+
+// Blueprint run inputs use the same name-shaped Discord references as plan steps ("#general",
+// "@user"), but keyed by input name instead of tool argument. Only unambiguous Discord-bound names
+// are mapped — "channel" alone is left alone because several blueprints use it for Slack channels,
+// where a leading "#" is already the correct format and Discord resolution would corrupt it.
+const BLUEPRINT_ID_INPUTS: Record<string, IdKind | ((inputs: Record<string, unknown>) => IdKind)> = {
+  channel_id: "channel",
+  discord_channel_id: "channel",
+  role_id: "role",
+  user_id: "user",
+  target_id: (inputs) => (inputs.target_type === "role" ? "role" : "user"),
+}
+
+export function resolveBlueprintInputs(
+  inputs: Record<string, unknown>,
+  entities: GuildEntities,
+): { inputs: Record<string, unknown>; unresolved: string[] } {
+  const out = { ...inputs }
+  const unresolved: string[] = []
+  for (const [name, kindOrFn] of Object.entries(BLUEPRINT_ID_INPUTS)) {
+    const value = out[name]
+    if (typeof value !== "string" || !value.trim() || SNOWFLAKE.test(value.trim())) continue
+    const kind = typeof kindOrFn === "function" ? kindOrFn(out) : kindOrFn
+    const id = lookupId(kind, value, entities)
+    if (id) out[name] = id
+    else unresolved.push(`${name}="${value.slice(0, 60)}"`)
+  }
+  return { inputs: out, unresolved }
+}

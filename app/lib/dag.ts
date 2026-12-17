@@ -545,3 +545,40 @@ export function resolveForeach(source: string, scope: SlotScope): unknown[] | nu
   }
   return Array.isArray(v) ? v.slice(0, MAX_FOREACH) : null
 }
+
+// Coerce model/user-supplied run inputs against the blueprint's declared spec: drop undeclared keys,
+// apply defaults, and cast to the declared type. Returns the cleaned inputs plus the names of required
+// inputs that ended up missing or unparseable — the caller turns that into a 422.
+export function coerceBlueprintInputs(
+  specs: Record<string, DagInputSpec> | undefined,
+  raw: Record<string, unknown>,
+): { inputs: Record<string, unknown>; missing: string[] } {
+  const inputs: Record<string, unknown> = {}
+  const missing: string[] = []
+  for (const [name, spec] of Object.entries(specs ?? {})) {
+    let v = raw[name] !== undefined ? raw[name] : spec.default
+    if (v === undefined || v === null || v === "") {
+      if (spec.required) missing.push(name)
+      continue
+    }
+    switch (spec.type ?? "string") {
+      case "number": {
+        const n = typeof v === "number" ? v : Number(String(v).trim())
+        if (!Number.isFinite(n)) { if (spec.required) missing.push(name); else inputs[name] = v }
+        else inputs[name] = n
+        break
+      }
+      case "boolean":
+        inputs[name] = v === true || v === "true" || v === 1 || v === "1" || v === "yes"
+        break
+      case "json": {
+        if (typeof v !== "string") { inputs[name] = v; break }
+        try { inputs[name] = JSON.parse(v) } catch { if (spec.required) missing.push(name); else inputs[name] = v }
+        break
+      }
+      default:
+        inputs[name] = typeof v === "string" ? v : JSON.stringify(v)
+    }
+  }
+  return { inputs, missing }
+}

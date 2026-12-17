@@ -1,5 +1,6 @@
-import { executeAgentTool, type AgentToolContext, type AgentToolCall } from "./agent-tools.ts"
+import { executeAgentTool, PREMIUM_TOOLS, type AgentToolContext, type AgentToolCall } from "./agent-tools.ts"
 import {
+  coerceBlueprintInputs,
   evalCondition,
   renderTemplate,
   resolveArgs,
@@ -11,10 +12,12 @@ import {
   type SlotScope,
 } from "./dag.ts"
 import {
+  createRun,
   finishRun,
   getBlueprint,
   getRun,
   isCancelRequested,
+  pickBlueprint,
   updateNodeState,
 } from "./dag-store.ts"
 
@@ -223,6 +226,44 @@ export async function executeDagRun(runId: string, ctx: AgentToolContext): Promi
   }
   await finishRun(runId, "completed", { output, nodes: nodeResults })
   return { status: "completed", output }
+}
+
+// Resolve name-shaped inputs ("#general", "@user") into the IDs the blueprint's tools expect.
+// Returns null inputs untouched when there is nothing to resolve; unresolved names come back as a list.
+export type BlueprintInputResolver = (
+  inputs: Record<string, unknown>,
+) => Promise<{ inputs: Record<string, unknown>; unresolved: string[] } | null>
+
+// Shared entry point for "run blueprint X with these inputs" — used by the agent-run blueprint
+// branch, the scheduler, and any future trigger. Owns the whole validation chain so every caller
+// gets identical gating: blueprint must exist and be active, Free plans may not run premium-tool
+// blueprints, inputs are coerced against the declared spec, name-shaped Discord refs are resolved,
+// then the run row is created and the DAG starts. ctx.runId is overwritten with the dag run id.
+export async function startBlueprintRun(opts: {
+  userId: string
+  key: string
+  inputs: Record<string, unknown>
+  ctx: AgentToolContext
+  resolveInputs?: BlueprintInputResolver
+}): Promise<{ ok: true; run: DagRunRow } | { ok: false; status: number; detail: string }> {
+  const blueprint = await pickBlueprint(opts.userId, opts.key)
+  if (!blueprint) return { ok: false, status: 404, detail: `No active blueprint named "${opts.key}".` }
+  if (opts.ctx.free && blueprint.definition.nodes.some((n) => PREMIUM_TOOLS.has(n.tool)))
+    return { ok: false, status: 403, detail: "That automation uses tools that require a Trial plan." }
+  const coerced = coerceBlueprintInputs(blueprint.definition.inputs, opts.inputs)
+  if (coerced.missing.length)
+    return { ok: false, status: 422, detail: `Missing required inputs: ${coerced.missing.join(", ")}.` }
+  let inputs = coerced.inputs
+  if (opts.resolveInputs) {
+    const resolved = await opts.resolveInputs(inputs)
+    if (!resolved) return { ok: false, status: 422, detail: "Could not resolve the automation's inputs." }
+    if (resolved.unresolved.length)
+      return { ok: false, status: 422, detail: `Could not find: ${resolved.unresolved.join(", ")}.` }
+    inputs = resolved.inputs
+  }
+  const run = await createRun(opts.userId, blueprint, inputs)
+  startDagRun(run.id, { ...opts.ctx, runId: run.id })
+  return { ok: true, run }
 }
 
 export function startDagRun(runId: string, ctx: AgentToolContext) {

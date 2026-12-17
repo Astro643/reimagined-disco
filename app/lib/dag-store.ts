@@ -220,3 +220,58 @@ function mapRun(r: Record<string, unknown>): DagRunRow {
   }
 }
 
+
+// Compact catalog for the planner: one entry per key (callers order by key/version DESC, so the
+// first row seen per key is the highest active version). Inputs render "name*:type" so the model
+// can tell required from optional at a glance.
+export interface BlueprintCatalogEntry {
+  key: string
+  name: string
+  description?: string
+  inputs?: string
+}
+
+// The planner can't see the whole library: entries are scored against the prompt (trigger phrases
+// count heavy, shared content tokens count light) and only the top slice is injected. Without this
+// the catalog grows linearly in prompt tokens — at ~150 blueprints a full dump would cost ~15k
+// tokens on every preview. Scoring also *raises* pick accuracy: the model sees the relevant
+// automations instead of scrolling past unrelated ones.
+const CATALOG_LIMIT = 48
+const CAT_STOP = new Set(
+  "a an the and or of to in for on at with my your our me we you is are be this that it its as by from".split(" "),
+)
+const catTokens = (s: string) =>
+  s.toLowerCase().match(/[a-z0-9]+/g)?.filter((t) => t.length >= 3 && !CAT_STOP.has(t)) ?? []
+
+export async function blueprintCatalogForPrompt(
+  userId: string,
+  prompt: string,
+  limit = CATALOG_LIMIT,
+): Promise<BlueprintCatalogEntry[]> {
+  const rows = await listBlueprints(userId)
+  const seen = new Set<string>()
+  const promptTokens = new Set(catTokens(prompt))
+  const promptLower = prompt.toLowerCase()
+  const scored: { row: DagBlueprintRow; score: number }[] = []
+  for (const row of rows) {
+    if (row.status !== "active" || seen.has(row.key)) continue
+    seen.add(row.key)
+    let score = 0
+    for (const trigger of row.definition.triggers ?? []) {
+      if (trigger && promptLower.includes(trigger.toLowerCase())) score += 10
+    }
+    const hay = catTokens(`${row.key.replace(/[-_]/g, " ")} ${row.definition.name} ${row.definition.description ?? ""}`)
+    score += hay.filter((t) => promptTokens.has(t)).length
+    scored.push({ row, score })
+  }
+  // Stable sort keeps key order on ties; rows arrive ordered by key, version DESC so the first row
+  // per key is already the highest active version.
+  scored.sort((a, b) => b.score - a.score)
+  return scored.slice(0, limit).map(({ row }) => {
+    const def = row.definition
+    const inputs = Object.entries(def.inputs ?? {})
+      .map(([name, spec]) => `${name}${spec.required ? "*" : ""}:${spec.type ?? "string"}`)
+      .join(", ")
+    return { key: row.key, name: def.name, description: def.description, inputs: inputs || undefined }
+  })
+}

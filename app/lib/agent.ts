@@ -41,6 +41,28 @@ export interface AgentPlan {
   files?: PlanFile[];
 }
 
+// A preview can name a saved DAG blueprint instead of hand-written steps: the run then executes the
+// blueprint's versioned workflow (conditions, foreach, retry, weighted versions) instead of the agent loop.
+export interface AgentBlueprintPlan {
+  type: "blueprint";
+  prompt: string;
+  summary: string;
+  key: string;
+  inputs: Record<string, unknown>;
+  route?: AgentRoute;
+  intent?: string;
+  intentConfidence?: number;
+  gateScore?: number | null;
+}
+
+// One catalog line the planner sees: just enough to recognize the automation and name its inputs.
+export interface BlueprintCatalogEntry {
+  key: string;
+  name: string;
+  description?: string;
+  inputs?: string;
+}
+
 export interface PlanFile {
   id: string;
   name: string;
@@ -145,15 +167,34 @@ ${guide}
 Support facts:
 ${knowledgeFacts()}`;
 
-function parseAgentPlan(input: unknown): AgentPlan | { type: "answer"; answer: string } | null {
+function parseAgentPlan(input: unknown): AgentPlan | AgentBlueprintPlan | { type: "answer"; answer: string } | null {
   if (!input || typeof input !== "object" || Array.isArray(input)) return null;
   const value = input as {
     type?: unknown; prompt?: unknown; summary?: unknown; steps?: unknown; answer?: unknown;
     todos?: unknown; scratchpad?: unknown; off?: unknown; files?: unknown;
     route?: unknown; intent?: unknown; intentConfidence?: unknown;
+    key?: unknown; inputs?: unknown;
   };
   if (value.type === "answer" && typeof value.answer === "string" && value.answer.trim()) {
     return { type: "answer", answer: value.answer.trim() };
+  }
+  if (value.type === "blueprint") {
+    if (
+      typeof value.key !== "string" ||
+      !/^[a-zA-Z][a-zA-Z0-9_-]{0,63}$/.test(value.key.trim()) ||
+      typeof value.summary !== "string" ||
+      !value.summary.trim() ||
+      (value.inputs !== undefined && (typeof value.inputs !== "object" || value.inputs === null || Array.isArray(value.inputs)))
+    ) {
+      return null;
+    }
+    return {
+      type: "blueprint",
+      prompt: typeof value.prompt === "string" ? value.prompt : "",
+      summary: value.summary.trim(),
+      key: value.key.trim(),
+      inputs: (value.inputs ?? {}) as Record<string, unknown>,
+    };
   }
   if (
     value.type !== "plan" ||
@@ -184,9 +225,9 @@ function parseAgentPlan(input: unknown): AgentPlan | { type: "answer"; answer: s
   };
 }
 
-export function parseAgentPlanInput(input: unknown): AgentPlan | null {
+export function parseAgentPlanInput(input: unknown): AgentPlan | AgentBlueprintPlan | null {
   const value = parseAgentPlan(input);
-  return value && value.type === "plan" && value.prompt.trim() && value.prompt.length <= 5000 ? value : null;
+  return value && (value.type === "plan" || value.type === "blueprint") && value.prompt.trim() && value.prompt.length <= 5000 ? value : null;
 }
 
 const TODO_LIST_MAX = 20;
@@ -306,6 +347,17 @@ const PLAN_NOTE = (plan?: "free" | "full") =>
     ? `\n\nThis user is on the Free plan: sandbox_browse and sandbox_research are not plan-available to them — never plan them. The Free plan includes sandbox_web_search for live/current facts; use it only if it appears in the available-tools list, and remember it does not require Browser or Trial. If a request specifically needs browser automation or deep research, explain that it requires the Trial plan and they can switch plans on the plan page. sandbox_exec works but is limited to 30-second commands that can only reach package registries and code hosts.`
     : `\n\nThis user is on the full-access plan, so no tool is restricted by their plan. Still respect the available-tools list and any per-request tool toggles; a tool omitted from the available-tools list must not be used.`;
 
+// Saved automations the planner may name instead of writing steps. Only listed when the caller
+// supplies the user's catalog; an empty/absent list keeps the prompt byte-identical to before.
+const blueprintsNote = (catalog?: BlueprintCatalogEntry[]) =>
+  !catalog?.length
+    ? ""
+    : `
+
+Saved automations (blueprints): deterministic multi-step workflows that run without the agent loop. When the request clearly matches one — same goal and tools — prefer {"type":"blueprint","key":"<key>","summary":string,"inputs":{...}} over a hand-written plan. Fill "inputs" with values stated or implied by the request; names like #general or @user are fine, they are resolved server-side. Omit inputs the request does not give. Pick a blueprint only on a confident match — an approximate ad-hoc plan beats a wrong automation, and never invent a key.
+
+${catalog.map((b) => `- ${b.key}: ${b.name}${b.description ? ` — ${b.description}` : ""}${b.inputs ? ` [inputs: ${b.inputs}]` : ""}`).join("\n")}`;
+
 // Who to bill for a model call: the run owner's id and billing plan ('free' | 'trial' | 'operator').
 // Absent for paths with no person behind them (tests, fast lane never reaches the model anyway).
 export interface ModelCredits {
@@ -338,8 +390,10 @@ export async function generateAgentPlan(
     guildEntities?: () => Promise<GuildEntities | null>
     // Billing identity for the model call (2¢). Omit for the operator and in tests.
     credits?: ModelCredits
+    // Saved blueprint catalog the model may route to (see blueprintsNote).
+    blueprints?: BlueprintCatalogEntry[]
   },
-): Promise<AgentPlan | { type: "answer"; answer: string }> {
+): Promise<AgentPlan | AgentBlueprintPlan | { type: "answer"; answer: string }> {
   if (!prompt.trim() || prompt.length > 5000) throw new Error("prompt must be between 1 and 5000 characters");
   // Deterministic fast lane first: prompts that look Discord-ish (explicit
   // cues, a fastlane-ish classification, or a conjunction to split) get a
@@ -382,7 +436,8 @@ export async function generateAgentPlan(
     PLAN_NOTE(opts?.plan) +
     APPS_NOTE(opts?.apps) +
     TOOLS_OFF_NOTE(opts?.off) +
-    filesNote(opts?.files);
+    filesNote(opts?.files) +
+    blueprintsNote(opts?.blueprints);
   if (opts?.discordConnected === false) system += NO_DISCORD_NOTE;
   const meta = { intent: intent.label, intentConfidence: intent.confidence, gateScore };
   const modelResult = await generateValidated(request, system, parseAgentPlan);
@@ -392,6 +447,12 @@ export async function generateAgentPlan(
   console.info(
     `[agent] route=main intent=${intent.label} conf=${intent.confidence.toFixed(2)} gate=${gateScore ?? "n/a"} answered=${modelResult.type === "answer"}`,
   );
+  if (modelResult.type === "blueprint") {
+    console.info(
+      `[agent] route=main intent=${intent.label} conf=${intent.confidence.toFixed(2)} gate=${gateScore ?? "n/a"} blueprint=${modelResult.key}`,
+    );
+    return { ...modelResult, prompt, route: "main", ...meta };
+  }
   if (modelResult.type !== "plan") return modelResult;
   const plan: AgentPlan = { ...modelResult, prompt, route: "main", ...meta };
   const blocked = offToolsUsed(plan.steps, opts?.off)

@@ -2262,6 +2262,1154 @@ const BLUEPRINTS = [
       output: { template: "Posted to Slack." },
     },
   },
+  // ---- batch 5: server audits, connector workflows, research pipelines, monitoring ----
+  {
+    key: "server-snapshot",
+    weight: 100,
+    definition: {
+      name: "Server snapshot → artifact",
+      description: "Capture guild info, channels and roles into one artifact report.",
+      triggers: ["server snapshot", "audit my server", "export server"],
+      inputs: {},
+      nodes: [
+        { id: "guild", tool: "discord_get_guild", args: {} },
+        { id: "channels", tool: "discord_list_channels", args: {} },
+        { id: "roles", tool: "discord_list_roles", args: {} },
+        {
+          id: "save",
+          tool: "artifact",
+          needs: ["guild", "channels", "roles"],
+          args: { action: "write", name: "server-snapshot.md", content: "# Server snapshot\n\n## Server\n{{guild.output}}\n\n## Channels\n{{channels.output}}\n\n## Roles\n{{roles.output}}" },
+        },
+      ],
+      output: { template: "Server snapshot saved." },
+    },
+  },
+  {
+    key: "member-roll-call",
+    weight: 100,
+    definition: {
+      name: "Member roll call → Discord",
+      description: "List server members and post the roll call to a channel.",
+      triggers: ["member list", "who is in the server", "roll call"],
+      inputs: { channel_id: { type: "string", required: true }, limit: { type: "number", default: 100 } },
+      nodes: [
+        { id: "members", tool: "discord_list_members", args: { limit: "{{input.limit}}" } },
+        {
+          id: "post",
+          tool: "discord_send_message",
+          needs: ["members"],
+          if: "members.ok",
+          args: { channel_id: "{{input.channel_id}}", content: "👥 Members:\n{{members.output}}" },
+        },
+      ],
+      output: { template: "Posted the member list." },
+    },
+  },
+  {
+    key: "role-inventory-report",
+    weight: 100,
+    definition: {
+      name: "Role inventory → artifact",
+      description: "List all roles and save the inventory as an artifact.",
+      triggers: ["role list", "list roles", "role audit"],
+      inputs: {},
+      nodes: [
+        { id: "roles", tool: "discord_list_roles", args: {} },
+        {
+          id: "save",
+          tool: "artifact",
+          needs: ["roles"],
+          args: { action: "write", name: "role-inventory.md", content: "# Roles\n\n{{roles.output}}" },
+        },
+      ],
+      output: { template: "Role inventory saved." },
+    },
+  },
+  {
+    key: "channel-inventory-export",
+    weight: 100,
+    definition: {
+      name: "Channel inventory → artifact",
+      description: "List all channels and export the inventory as an artifact.",
+      triggers: ["channel list", "list channels", "channel audit"],
+      inputs: {},
+      nodes: [
+        { id: "channels", tool: "discord_list_channels", args: {} },
+        {
+          id: "save",
+          tool: "artifact",
+          needs: ["channels"],
+          args: { action: "write", name: "channel-inventory.md", content: "# Channels\n\n{{channels.output}}" },
+        },
+      ],
+      output: { template: "Channel inventory saved." },
+    },
+  },
+  {
+    key: "channel-activity-digest",
+    weight: 100,
+    definition: {
+      name: "Channel activity digest",
+      description: "Read recent messages from a channel and save a digest artifact.",
+      triggers: ["channel digest", "what happened in", "catch me up on"],
+      inputs: { channel_id: { type: "string", required: true }, limit: { type: "number", default: 50 } },
+      nodes: [
+        { id: "read", tool: "discord_read_messages", args: { channel_id: "{{input.channel_id}}", limit: "{{input.limit}}" } },
+        {
+          id: "save",
+          tool: "artifact",
+          needs: ["read"],
+          if: "read.ok",
+          args: { action: "write", name: "channel-digest.md", content: "# Channel digest\n\n{{read.output}}" },
+        },
+      ],
+      output: { template: "Channel digest saved." },
+    },
+  },
+  {
+    key: "server-rules-post",
+    weight: 100,
+    definition: {
+      name: "Post server rules",
+      description: "Post a rules message to a channel.",
+      triggers: ["post rules", "server rules", "pin rules"],
+      inputs: { channel_id: { type: "string", required: true }, rules: { type: "string", required: true } },
+      nodes: [
+        {
+          id: "post",
+          tool: "discord_send_message",
+          args: { channel_id: "{{input.channel_id}}", content: "📜 Server rules:\n{{input.rules}}" },
+        },
+      ],
+      output: { template: "Rules posted." },
+    },
+  },
+  {
+    key: "welcome-message-post",
+    weight: 100,
+    definition: {
+      name: "Post welcome message",
+      description: "Post a welcome message to a channel.",
+      triggers: ["welcome message", "greet new members", "say welcome"],
+      inputs: { channel_id: { type: "string", required: true }, message: { type: "string", required: true } },
+      nodes: [
+        {
+          id: "post",
+          tool: "discord_send_message",
+          args: { channel_id: "{{input.channel_id}}", content: "{{input.message}}" },
+        },
+      ],
+      output: { template: "Welcome message posted." },
+    },
+  },
+  {
+    key: "channel-topic-update",
+    weight: 100,
+    definition: {
+      name: "Update channel topic",
+      description: "Set a channel's topic text.",
+      triggers: ["set topic", "update topic", "change topic"],
+      inputs: { channel_id: { type: "string", required: true }, topic: { type: "string", required: true } },
+      nodes: [
+        { id: "edit", tool: "discord_edit_channel", args: { channel_id: "{{input.channel_id}}", topic: "{{input.topic}}" } },
+      ],
+      output: { template: "Topic updated." },
+    },
+  },
+  {
+    key: "member-role-grant",
+    weight: 100,
+    definition: {
+      name: "Grant member a role",
+      description: "Add a role to a server member.",
+      triggers: ["give role", "add role to", "assign role"],
+      inputs: { user_id: { type: "string", required: true }, role_id: { type: "string", required: true } },
+      nodes: [
+        { id: "assign", tool: "discord_add_member_role", args: { user_id: "{{input.user_id}}", role_id: "{{input.role_id}}" } },
+      ],
+      output: { template: "Role granted." },
+    },
+  },
+  {
+    key: "member-role-revoke",
+    weight: 100,
+    definition: {
+      name: "Revoke member role",
+      description: "Remove a role from a server member.",
+      triggers: ["remove role", "revoke role", "take away role"],
+      inputs: { user_id: { type: "string", required: true }, role_id: { type: "string", required: true } },
+      nodes: [
+        { id: "revoke", tool: "discord_remove_member_role", args: { user_id: "{{input.user_id}}", role_id: "{{input.role_id}}" } },
+      ],
+      output: { template: "Role revoked." },
+    },
+  },
+  {
+    key: "gmail-urgent-flag",
+    weight: 100,
+    definition: {
+      name: "Urgent email alert → Discord",
+      description: "Fetch unread Gmail and post them to Discord as an alert.",
+      triggers: ["urgent email", "important emails", "unread alert"],
+      inputs: { channel_id: { type: "string", required: true }, max_results: { type: "number", default: 10 } },
+      nodes: [
+        {
+          id: "fetch",
+          tool: "composio_execute",
+          args: { tool_slug: "GMAIL_FETCH_EMAILS", arguments: { label_ids: ["INBOX", "UNREAD"], max_results: "{{input.max_results}}", include_payload: false } },
+        },
+        {
+          id: "post",
+          tool: "discord_send_message",
+          needs: ["fetch"],
+          if: "fetch.ok",
+          args: { channel_id: "{{input.channel_id}}", content: "🚨 Unread email alert:\n{{fetch.output}}" },
+        },
+      ],
+      output: { template: "Posted unread email alert." },
+    },
+  },
+  {
+    key: "gmail-to-slack",
+    weight: 100,
+    definition: {
+      name: "Gmail unread → Slack",
+      description: "Fetch unread Gmail messages and post them to a Slack channel.",
+      triggers: ["email to slack", "gmail to slack", "forward emails to slack"],
+      inputs: { slack_channel: { type: "string", required: true }, max_results: { type: "number", default: 10 } },
+      nodes: [
+        {
+          id: "fetch",
+          tool: "composio_execute",
+          args: { tool_slug: "GMAIL_FETCH_EMAILS", arguments: { label_ids: ["INBOX", "UNREAD"], max_results: "{{input.max_results}}", include_payload: false } },
+        },
+        {
+          id: "post",
+          tool: "composio_execute",
+          needs: ["fetch"],
+          if: "fetch.ok",
+          args: { tool_slug: "SLACK_CHAT_POST_MESSAGE", arguments: { channel: "{{input.slack_channel}}", markdown_text: "📬 Unread emails:\n{{fetch.output}}" } },
+        },
+      ],
+      output: { template: "Posted unread emails to Slack." },
+    },
+  },
+  {
+    key: "gmail-to-notion",
+    weight: 100,
+    definition: {
+      name: "Gmail unread → Notion page",
+      description: "Fetch unread Gmail and save them as a Notion page.",
+      triggers: ["email to notion", "gmail to notion", "save emails to notion"],
+      inputs: { title: { type: "string", required: true }, parent_id: { type: "string", required: false }, max_results: { type: "number", default: 10 } },
+      nodes: [
+        {
+          id: "fetch",
+          tool: "composio_execute",
+          args: { tool_slug: "GMAIL_FETCH_EMAILS", arguments: { label_ids: ["INBOX", "UNREAD"], max_results: "{{input.max_results}}", include_payload: false } },
+        },
+        {
+          id: "save",
+          tool: "composio_execute",
+          needs: ["fetch"],
+          if: "fetch.ok",
+          args: { tool_slug: "NOTION_CREATE_NOTION_PAGE", arguments: { title: "{{input.title}}", parent_id: "{{input.parent_id}}", markdown: "{{fetch.output}}" } },
+        },
+      ],
+      output: { template: "Saved emails to Notion." },
+    },
+  },
+  {
+    key: "gmail-search-save",
+    weight: 100,
+    definition: {
+      name: "Gmail search → artifact",
+      description: "Search Gmail with a query and save results as an artifact.",
+      triggers: ["search email", "find emails", "gmail search"],
+      inputs: { query: { type: "string", required: true }, max_results: { type: "number", default: 10 } },
+      nodes: [
+        {
+          id: "fetch",
+          tool: "composio_execute",
+          args: { tool_slug: "GMAIL_FETCH_EMAILS", arguments: { query: "{{input.query}}", max_results: "{{input.max_results}}", include_payload: false } },
+        },
+        {
+          id: "save",
+          tool: "artifact",
+          needs: ["fetch"],
+          if: "fetch.ok",
+          args: { action: "write", name: "gmail-search.md", content: "# {{input.query}}\n\n{{fetch.output}}" },
+        },
+      ],
+      output: { template: "Gmail search saved." },
+    },
+  },
+  {
+    key: "calendar-today-discord",
+    weight: 100,
+    definition: {
+      name: "Today's calendar → Discord",
+      description: "Fetch today's calendar events and post the schedule to Discord.",
+      triggers: ["today schedule", "my calendar today", "todays meetings"],
+      inputs: { channel_id: { type: "string", required: true }, day_start: { type: "string", required: true }, day_end: { type: "string", required: true } },
+      nodes: [
+        {
+          id: "events",
+          tool: "composio_execute",
+          args: { tool_slug: "GOOGLECALENDAR_EVENTS_LIST", arguments: { timeMin: "{{input.day_start}}", timeMax: "{{input.day_end}}", maxResults: 20, singleEvents: true, orderBy: "startTime" } },
+        },
+        {
+          id: "post",
+          tool: "discord_send_message",
+          needs: ["events"],
+          if: "events.ok",
+          args: { channel_id: "{{input.channel_id}}", content: "📅 Today's schedule:\n{{events.output}}" },
+        },
+      ],
+      output: { template: "Posted today's schedule." },
+    },
+  },
+  {
+    key: "calendar-week-overview",
+    weight: 100,
+    definition: {
+      name: "Week calendar overview → artifact",
+      description: "Fetch the week's events and save an overview artifact.",
+      triggers: ["week schedule", "calendar week", "weekly overview"],
+      inputs: { week_start: { type: "string", required: true }, week_end: { type: "string", required: true } },
+      nodes: [
+        {
+          id: "events",
+          tool: "composio_execute",
+          args: { tool_slug: "GOOGLECALENDAR_EVENTS_LIST", arguments: { timeMin: "{{input.week_start}}", timeMax: "{{input.week_end}}", maxResults: 50, singleEvents: true, orderBy: "startTime" } },
+        },
+        {
+          id: "save",
+          tool: "artifact",
+          needs: ["events"],
+          if: "events.ok",
+          args: { action: "write", name: "week-calendar.md", content: "# Week overview\n\n{{events.output}}" },
+        },
+      ],
+      output: { template: "Week overview saved." },
+    },
+  },
+  {
+    key: "calendar-event-reminder",
+    weight: 100,
+    definition: {
+      name: "Event reminder → Discord",
+      description: "List upcoming events and post a reminder digest to Discord.",
+      triggers: ["meeting reminder", "upcoming meetings", "event reminder"],
+      inputs: { channel_id: { type: "string", required: true }, window_start: { type: "string", required: true }, window_end: { type: "string", required: true } },
+      nodes: [
+        {
+          id: "events",
+          tool: "composio_execute",
+          args: { tool_slug: "GOOGLECALENDAR_EVENTS_LIST", arguments: { timeMin: "{{input.window_start}}", timeMax: "{{input.window_end}}", maxResults: 20, singleEvents: true, orderBy: "startTime" } },
+        },
+        {
+          id: "post",
+          tool: "discord_send_message",
+          needs: ["events"],
+          if: "events.ok",
+          args: { channel_id: "{{input.channel_id}}", content: "⏰ Upcoming events:\n{{events.output}}" },
+        },
+      ],
+      output: { template: "Posted event reminders." },
+    },
+  },
+  {
+    key: "calendar-quick-add",
+    weight: 100,
+    definition: {
+      name: "Quick-add calendar event",
+      description: "Add an event to the calendar from natural-language text.",
+      triggers: ["add to calendar", "schedule a meeting", "calendar quick add"],
+      inputs: { text: { type: "string", required: true } },
+      nodes: [
+        {
+          id: "add",
+          tool: "composio_execute",
+          args: { tool_slug: "GOOGLECALENDAR_QUICK_ADD", arguments: { text: "{{input.text}}" } },
+        },
+      ],
+      output: { template: "Event added to calendar." },
+    },
+  },
+  {
+    key: "slack-channel-digest",
+    weight: 100,
+    definition: {
+      name: "Slack channel digest → artifact",
+      description: "Fetch recent Slack messages and save a digest artifact.",
+      triggers: ["slack digest", "slack messages", "catch up on slack"],
+      inputs: { channel: { type: "string", required: true }, limit: { type: "number", default: 30 } },
+      nodes: [
+        {
+          id: "fetch",
+          tool: "composio_execute",
+          args: { tool_slug: "SLACK_FETCH_CONVERSATION_HISTORY", arguments: { channel: "{{input.channel}}", limit: "{{input.limit}}" } },
+        },
+        {
+          id: "save",
+          tool: "artifact",
+          needs: ["fetch"],
+          if: "fetch.ok",
+          args: { action: "write", name: "slack-digest.md", content: "# Slack digest\n\n{{fetch.output}}" },
+        },
+      ],
+      output: { template: "Slack digest saved." },
+    },
+  },
+  {
+    key: "slack-to-notion",
+    weight: 100,
+    definition: {
+      name: "Slack digest → Notion page",
+      description: "Fetch Slack messages and save them as a Notion page.",
+      triggers: ["slack to notion", "save slack to notion", "slack notes"],
+      inputs: { slack_channel: { type: "string", required: true }, title: { type: "string", required: true }, limit: { type: "number", default: 30 } },
+      nodes: [
+        {
+          id: "fetch",
+          tool: "composio_execute",
+          args: { tool_slug: "SLACK_FETCH_CONVERSATION_HISTORY", arguments: { channel: "{{input.slack_channel}}", limit: "{{input.limit}}" } },
+        },
+        {
+          id: "save",
+          tool: "composio_execute",
+          needs: ["fetch"],
+          if: "fetch.ok",
+          args: { tool_slug: "NOTION_CREATE_NOTION_PAGE", arguments: { title: "{{input.title}}", markdown: "{{fetch.output}}" } },
+        },
+      ],
+      output: { template: "Saved Slack digest to Notion." },
+    },
+  },
+  {
+    key: "slack-announcement",
+    weight: 100,
+    definition: {
+      name: "Post Slack announcement",
+      description: "Post an announcement message to a Slack channel.",
+      triggers: ["slack announcement", "post to slack", "slack message"],
+      inputs: { slack_channel: { type: "string", required: true }, message: { type: "string", required: true } },
+      nodes: [
+        {
+          id: "post",
+          tool: "composio_execute",
+          args: { tool_slug: "SLACK_CHAT_POST_MESSAGE", arguments: { channel: "{{input.slack_channel}}", markdown_text: "{{input.message}}" } },
+        },
+      ],
+      output: { template: "Posted to Slack." },
+    },
+  },
+  {
+    key: "notion-search-save",
+    weight: 100,
+    definition: {
+      name: "Notion search → artifact",
+      description: "Search Notion and save matching pages as an artifact.",
+      triggers: ["search notion", "find in notion", "notion lookup"],
+      inputs: { query: { type: "string", required: true } },
+      nodes: [
+        {
+          id: "search",
+          tool: "composio_execute",
+          args: { tool_slug: "NOTION_SEARCH_NOTION_PAGE", arguments: { query: "{{input.query}}", filter_value: "page" } },
+        },
+        {
+          id: "save",
+          tool: "artifact",
+          needs: ["search"],
+          if: "search.ok",
+          args: { action: "write", name: "notion-search.md", content: "# {{input.query}}\n\n{{search.output}}" },
+        },
+      ],
+      output: { template: "Notion search saved." },
+    },
+  },
+  {
+    key: "notion-to-discord",
+    weight: 100,
+    definition: {
+      name: "Notion page → Discord",
+      description: "Search Notion and post results to Discord.",
+      triggers: ["notion to discord", "share notion", "notion update discord"],
+      inputs: { query: { type: "string", required: true }, channel_id: { type: "string", required: true } },
+      nodes: [
+        {
+          id: "search",
+          tool: "composio_execute",
+          args: { tool_slug: "NOTION_SEARCH_NOTION_PAGE", arguments: { query: "{{input.query}}", filter_value: "page" } },
+        },
+        {
+          id: "post",
+          tool: "discord_send_message",
+          needs: ["search"],
+          if: "search.ok",
+          args: { channel_id: "{{input.channel_id}}", content: "📝 Notion: {{input.query}}\n{{search.output}}" },
+        },
+      ],
+      output: { template: "Posted Notion results to Discord." },
+    },
+  },
+  {
+    key: "drive-search-save",
+    weight: 100,
+    definition: {
+      name: "Drive search → artifact",
+      description: "Search Google Drive files and save results as an artifact.",
+      triggers: ["search drive", "find files", "drive lookup"],
+      inputs: { query: { type: "string", required: true } },
+      nodes: [
+        {
+          id: "search",
+          tool: "composio_execute",
+          args: { tool_slug: "GOOGLEDRIVE_FIND_FILE", arguments: { query: "{{input.query}}", pageSize: 20 } },
+        },
+        {
+          id: "save",
+          tool: "artifact",
+          needs: ["search"],
+          if: "search.ok",
+          args: { action: "write", name: "drive-search.md", content: "# {{input.query}}\n\n{{search.output}}" },
+        },
+      ],
+      output: { template: "Drive search saved." },
+    },
+  },
+  {
+    key: "drive-file-to-discord",
+    weight: 100,
+    definition: {
+      name: "Drive file → Discord",
+      description: "Find a Drive file and post its details to Discord.",
+      triggers: ["find file discord", "drive file discord", "share drive file"],
+      inputs: { query: { type: "string", required: true }, channel_id: { type: "string", required: true } },
+      nodes: [
+        {
+          id: "find",
+          tool: "composio_execute",
+          args: { tool_slug: "GOOGLEDRIVE_FIND_FILE", arguments: { query: "{{input.query}}", pageSize: 5 } },
+        },
+        {
+          id: "post",
+          tool: "discord_send_message",
+          needs: ["find"],
+          if: "find.ok",
+          args: { channel_id: "{{input.channel_id}}", content: "📁 Drive: {{input.query}}\n{{find.output}}" },
+        },
+      ],
+      output: { template: "Posted Drive results to Discord." },
+    },
+  },
+  {
+    key: "github-issue-create",
+    weight: 100,
+    definition: {
+      name: "Create GitHub issue",
+      description: "File a new issue on a GitHub repository.",
+      triggers: ["create issue", "file a bug", "open github issue"],
+      inputs: { owner: { type: "string", required: true }, repo: { type: "string", required: true }, title: { type: "string", required: true }, body: { type: "string", required: true } },
+      nodes: [
+        {
+          id: "create",
+          tool: "composio_execute",
+          args: { tool_slug: "GITHUB_CREATE_AN_ISSUE", arguments: { owner: "{{input.owner}}", repo: "{{input.repo}}", title: "{{input.title}}", body: "{{input.body}}" } },
+        },
+      ],
+      output: { template: "Issue created." },
+    },
+  },
+  {
+    key: "research-trending-topics",
+    weight: 100,
+    definition: {
+      name: "Trending topics digest",
+      description: "Research several trending topics in parallel and compile a digest.",
+      triggers: ["trending topics", "what is trending", "hot topics"],
+      inputs: { topics: { type: "json", required: true } },
+      nodes: [
+        {
+          id: "research_each",
+          tool: "sandbox_web_search",
+          foreach: "{{input.topics}}",
+          args: { query: "trending now: {{item}}" },
+          retry: { attempts: 2, backoff_ms: 1000 },
+        },
+        {
+          id: "save",
+          tool: "artifact",
+          needs: ["research_each"],
+          args: { action: "write", name: "trending-topics.md", content: "# Trending topics\n\n{{research_each.output}}" },
+        },
+      ],
+      output: { template: "Trending topics digest saved." },
+    },
+  },
+  {
+    key: "research-competitor-scan",
+    weight: 100,
+    definition: {
+      name: "Competitor scan → artifact",
+      description: "Research a list of competitors and save a comparison artifact.",
+      triggers: ["competitor research", "competitor scan", "compare competitors"],
+      inputs: { competitors: { type: "json", required: true }, focus: { type: "string", default: "product and pricing" } },
+      nodes: [
+        {
+          id: "scan_each",
+          tool: "sandbox_web_search",
+          foreach: "{{input.competitors}}",
+          args: { query: "{{item}} {{input.focus}}" },
+          retry: { attempts: 2, backoff_ms: 1000 },
+        },
+        {
+          id: "save",
+          tool: "artifact",
+          needs: ["scan_each"],
+          args: { action: "write", name: "competitor-scan.md", content: "# Competitor scan ({{input.focus}})\n\n{{scan_each.output}}" },
+        },
+      ],
+      output: { template: "Competitor scan saved." },
+    },
+  },
+  {
+    key: "research-deep-brief",
+    weight: 100,
+    definition: {
+      name: "Deep research brief → artifact",
+      description: "Run deep research on a question and save the cited report.",
+      triggers: ["deep research", "research report", "comprehensive research"],
+      inputs: { question: { type: "string", required: true } },
+      nodes: [
+        { id: "research", tool: "sandbox_research", label: "Deep research", args: { objective: "{{input.question}}" }, retry: { attempts: 2, backoff_ms: 5000 } },
+        {
+          id: "save",
+          tool: "artifact",
+          needs: ["research"],
+          if: "research.ok",
+          args: { action: "write", name: "research-brief.md", content: "# {{input.question}}\n\n{{research.output}}" },
+        },
+      ],
+      output: { template: "Research brief saved." },
+    },
+  },
+  {
+    key: "web-alert-discord",
+    weight: 100,
+    definition: {
+      name: "Web alert → Discord",
+      description: "Search the web for a topic and post results to Discord.",
+      triggers: ["web alert", "search and post", "google and discord"],
+      inputs: { query: { type: "string", required: true }, channel_id: { type: "string", required: true } },
+      nodes: [
+        { id: "search", tool: "sandbox_web_search", args: { query: "{{input.query}}" } },
+        {
+          id: "post",
+          tool: "discord_send_message",
+          needs: ["search"],
+          if: "search.ok",
+          args: { channel_id: "{{input.channel_id}}", content: "🔎 {{input.query}}\n\n{{search.output}}" },
+        },
+      ],
+      output: { template: "Posted web results to Discord." },
+    },
+  },
+  {
+    key: "web-alert-slack",
+    weight: 100,
+    definition: {
+      name: "Web alert → Slack",
+      description: "Search the web and post results to a Slack channel.",
+      triggers: ["web to slack", "search slack", "google slack"],
+      inputs: { query: { type: "string", required: true }, slack_channel: { type: "string", required: true } },
+      nodes: [
+        { id: "search", tool: "sandbox_web_search", args: { query: "{{input.query}}" } },
+        {
+          id: "post",
+          tool: "composio_execute",
+          needs: ["search"],
+          if: "search.ok",
+          args: { tool_slug: "SLACK_CHAT_POST_MESSAGE", arguments: { channel: "{{input.slack_channel}}", markdown_text: "🔎 {{input.query}}\n\n{{search.output}}" } },
+        },
+      ],
+      output: { template: "Posted web results to Slack." },
+    },
+  },
+  {
+    key: "url-snapshot-artifact",
+    weight: 100,
+    definition: {
+      name: "URL snapshot → artifact",
+      description: "Fetch a URL and save the response as an artifact.",
+      triggers: ["fetch url", "snapshot page", "save webpage"],
+      inputs: { url: { type: "string", required: true }, name: { type: "string", default: "snapshot.md" } },
+      nodes: [
+        { id: "fetch", tool: "http_request", args: { url: "{{input.url}}", method: "GET" }, retry: { attempts: 2, backoff_ms: 1000 } },
+        {
+          id: "save",
+          tool: "artifact",
+          needs: ["fetch"],
+          if: "fetch.ok",
+          args: { action: "write", name: "{{input.name}}", content: "# {{input.url}}\n\n{{fetch.output}}" },
+        },
+      ],
+      output: { template: "Snapshot saved." },
+    },
+  },
+  {
+    key: "status-page-monitor",
+    weight: 100,
+    definition: {
+      name: "Status page monitor → Discord",
+      description: "Fetch a status URL and post the result to Discord.",
+      triggers: ["status check", "monitor status", "is it down"],
+      inputs: { url: { type: "string", required: true }, channel_id: { type: "string", required: true } },
+      nodes: [
+        { id: "ping", tool: "http_request", args: { url: "{{input.url}}", method: "GET" }, retry: { attempts: 2, backoff_ms: 2000 } },
+        {
+          id: "post",
+          tool: "discord_send_message",
+          needs: ["ping"],
+          args: { channel_id: "{{input.channel_id}}", content: "🩺 Status {{input.url}}:\n{{ping.output}}" },
+        },
+      ],
+      output: { template: "Status posted." },
+    },
+  },
+  {
+    key: "exec-data-pipeline",
+    weight: 100,
+    definition: {
+      name: "Shell pipeline → artifact",
+      description: "Run a shell command and save its output as an artifact.",
+      triggers: ["run script", "shell command", "exec pipeline"],
+      inputs: { command: { type: "string", required: true }, name: { type: "string", default: "output.txt" } },
+      nodes: [
+        { id: "run", tool: "sandbox_exec", label: "Run command", args: { command: "{{input.command}}" }, retry: { attempts: 1 } },
+        {
+          id: "save",
+          tool: "artifact",
+          needs: ["run"],
+          if: "run.ok",
+          args: { action: "write", name: "{{input.name}}", content: "```\n{{run.output}}\n```" },
+        },
+      ],
+      output: { template: "Command output saved." },
+    },
+  },
+  {
+    key: "exec-report-generate",
+    weight: 100,
+    definition: {
+      name: "Generate report via script",
+      description: "Run a script that produces a report, then save it.",
+      triggers: ["generate report", "script report", "build report"],
+      inputs: { command: { type: "string", required: true }, name: { type: "string", default: "report.md" } },
+      nodes: [
+        { id: "run", tool: "sandbox_exec", label: "Generate", args: { command: "{{input.command}}" } },
+        {
+          id: "save",
+          tool: "artifact",
+          needs: ["run"],
+          if: "run.ok",
+          args: { action: "write", name: "{{input.name}}", content: "{{run.output}}" },
+        },
+      ],
+      output: { template: "Report generated." },
+    },
+  },
+  {
+    key: "multi-source-brief",
+    weight: 100,
+    definition: {
+      name: "Email + calendar + Slack brief",
+      description: "Fetch Gmail, calendar and Slack in parallel, then compile one brief.",
+      triggers: ["full brief", "everything brief", "all sources"],
+      inputs: { day_start: { type: "string", required: true }, day_end: { type: "string", required: true }, slack_channel: { type: "string", required: true } },
+      nodes: [
+        {
+          id: "email",
+          tool: "composio_execute",
+          args: { tool_slug: "GMAIL_FETCH_EMAILS", arguments: { label_ids: ["INBOX", "UNREAD"], max_results: 10, include_payload: false } },
+        },
+        {
+          id: "cal",
+          tool: "composio_execute",
+          args: { tool_slug: "GOOGLECALENDAR_EVENTS_LIST", arguments: { timeMin: "{{input.day_start}}", timeMax: "{{input.day_end}}", maxResults: 20, singleEvents: true } },
+        },
+        {
+          id: "slack",
+          tool: "composio_execute",
+          args: { tool_slug: "SLACK_FETCH_CONVERSATION_HISTORY", arguments: { channel: "{{input.slack_channel}}", limit: 15 } },
+        },
+        {
+          id: "save",
+          tool: "artifact",
+          needs: ["email", "cal", "slack"],
+          args: {
+            action: "write",
+            name: "daily-brief.md",
+            content: "# Daily brief\n\n## Email\n{{email.output}}\n\n## Calendar\n{{cal.output}}\n\n## Slack\n{{slack.output}}",
+          },
+        },
+      ],
+      output: { template: "Compiled the full brief." },
+    },
+  },
+  {
+    key: "github-repo-digest",
+    weight: 100,
+    definition: {
+      name: "Repo digest → Discord",
+      description: "List issues and post a repo digest to Discord.",
+      triggers: ["repo digest", "github digest", "repo update"],
+      inputs: { owner: { type: "string", required: true }, repo: { type: "string", required: true }, channel_id: { type: "string", required: true } },
+      nodes: [
+        {
+          id: "issues",
+          tool: "composio_execute",
+          args: { tool_slug: "GITHUB_LIST_REPOSITORY_ISSUES", arguments: { owner: "{{input.owner}}", repo: "{{input.repo}}", state: "open", per_page: 10 } },
+        },
+        {
+          id: "post",
+          tool: "discord_send_message",
+          needs: ["issues"],
+          if: "issues.ok",
+          args: { channel_id: "{{input.channel_id}}", content: "📦 {{input.owner}}/{{input.repo}} digest:\n{{issues.output}}" },
+        },
+      ],
+      output: { template: "Posted repo digest." },
+    },
+  },
+  {
+    key: "email-attachment-search",
+    weight: 100,
+    definition: {
+      name: "Email attachment hunt",
+      description: "Search Gmail for emails with attachments matching a query.",
+      triggers: ["email attachment", "find attachment", "has attachment"],
+      inputs: { query: { type: "string", required: true }, max_results: { type: "number", default: 10 } },
+      nodes: [
+        {
+          id: "fetch",
+          tool: "composio_execute",
+          args: { tool_slug: "GMAIL_FETCH_EMAILS", arguments: { query: "{{input.query}} has:attachment", max_results: "{{input.max_results}}", include_payload: false } },
+        },
+        {
+          id: "save",
+          tool: "artifact",
+          needs: ["fetch"],
+          if: "fetch.ok",
+          args: { action: "write", name: "attachments.md", content: "# Attachments: {{input.query}}\n\n{{fetch.output}}" },
+        },
+      ],
+      output: { template: "Attachment search saved." },
+    },
+  },
+  {
+    key: "calendar-freebusy-check",
+    weight: 100,
+    definition: {
+      name: "Calendar free/busy check",
+      description: "List events in a window to check availability.",
+      triggers: ["am i free", "check calendar", "availability"],
+      inputs: { window_start: { type: "string", required: true }, window_end: { type: "string", required: true } },
+      nodes: [
+        {
+          id: "events",
+          tool: "composio_execute",
+          args: { tool_slug: "GOOGLECALENDAR_EVENTS_LIST", arguments: { timeMin: "{{input.window_start}}", timeMax: "{{input.window_end}}", maxResults: 30, singleEvents: true, orderBy: "startTime" } },
+        },
+        {
+          id: "save",
+          tool: "artifact",
+          needs: ["events"],
+          if: "events.ok",
+          args: { action: "write", name: "availability.md", content: "# Availability {{input.window_start}} → {{input.window_end}}\n\n{{events.output}}" },
+        },
+      ],
+      output: { template: "Availability check saved." },
+    },
+  },
+  {
+    key: "discord-announcement-broadcast",
+    weight: 100,
+    definition: {
+      name: "Broadcast announcement",
+      description: "Post the same announcement to multiple Discord channels.",
+      triggers: ["broadcast", "announce everywhere", "post to all channels"],
+      inputs: { channel_ids: { type: "json", required: true }, message: { type: "string", required: true } },
+      nodes: [
+        {
+          id: "post_each",
+          tool: "discord_send_message",
+          foreach: "{{input.channel_ids}}",
+          args: { channel_id: "{{item}}", content: "📢 {{input.message}}" },
+        },
+      ],
+      output: { template: "Broadcast complete." },
+    },
+  },
+  {
+    key: "research-compare-three",
+    weight: 100,
+    definition: {
+      name: "Compare three topics",
+      description: "Research three topics in parallel and save a comparison.",
+      triggers: ["compare three", "three way comparison", "versus three"],
+      inputs: { topics: { type: "json", required: true } },
+      nodes: [
+        {
+          id: "research_each",
+          tool: "sandbox_web_search",
+          foreach: "{{input.topics}}",
+          args: { query: "compare: {{item}}" },
+          retry: { attempts: 2, backoff_ms: 1000 },
+        },
+        {
+          id: "save",
+          tool: "artifact",
+          needs: ["research_each"],
+          args: { action: "write", name: "three-way-compare.md", content: "# Comparison\n\n{{research_each.output}}" },
+        },
+      ],
+      output: { template: "Three-way comparison saved." },
+    },
+  },
+  {
+    key: "notion-doc-from-research",
+    weight: 100,
+    definition: {
+      name: "Research → Notion doc",
+      description: "Research a topic and save the findings as a Notion page.",
+      triggers: ["research to notion", "save research", "notion research"],
+      inputs: { topic: { type: "string", required: true }, title: { type: "string", required: true } },
+      nodes: [
+        { id: "research", tool: "sandbox_web_search", args: { query: "{{input.topic}}" } },
+        {
+          id: "save",
+          tool: "composio_execute",
+          needs: ["research"],
+          if: "research.ok",
+          args: { tool_slug: "NOTION_CREATE_NOTION_PAGE", arguments: { title: "{{input.title}}", markdown: "# {{input.topic}}\n\n{{research.output}}" } },
+        },
+      ],
+      output: { template: "Saved research to Notion." },
+    },
+  },
+  {
+    key: "webhook-health-check",
+    weight: 100,
+    definition: {
+      name: "Webhook endpoint check",
+      description: "POST to a webhook URL and save the response.",
+      triggers: ["webhook test", "test webhook", "ping webhook"],
+      inputs: { url: { type: "string", required: true }, body: { type: "string", default: "{}" } },
+      nodes: [
+        {
+          id: "post",
+          tool: "http_request",
+          args: { url: "{{input.url}}", method: "POST", headers: { "content-type": "application/json" }, body: "{{input.body}}" },
+          retry: { attempts: 2, backoff_ms: 1000 },
+        },
+        {
+          id: "save",
+          tool: "artifact",
+          needs: ["post"],
+          if: "post.ok",
+          args: { action: "write", name: "webhook-result.md", content: "# Webhook {{input.url}}\n\n{{post.output}}" },
+        },
+      ],
+      output: { template: "Webhook check complete." },
+    },
+  },
+  {
+    key: "daily-standup-compile",
+    weight: 100,
+    definition: {
+      name: "Compile standup notes",
+      description: "Read a channel's recent messages and compile standup notes.",
+      triggers: ["standup notes", "compile standup", "daily standup"],
+      inputs: { channel_id: { type: "string", required: true }, limit: { type: "number", default: 50 } },
+      nodes: [
+        { id: "read", tool: "discord_read_messages", args: { channel_id: "{{input.channel_id}}", limit: "{{input.limit}}" } },
+        {
+          id: "save",
+          tool: "artifact",
+          needs: ["read"],
+          if: "read.ok",
+          args: { action: "write", name: "standup-notes.md", content: "# Standup notes\n\n{{read.output}}" },
+        },
+      ],
+      output: { template: "Standup notes saved." },
+    },
+  },
+  {
+    key: "incident-timeline-build",
+    weight: 100,
+    definition: {
+      name: "Incident timeline → artifact",
+      description: "Read an incident channel and build a timeline artifact.",
+      triggers: ["incident timeline", "incident report", "postmortem draft"],
+      inputs: { channel_id: { type: "string", required: true }, limit: { type: "number", default: 100 } },
+      nodes: [
+        { id: "read", tool: "discord_read_messages", args: { channel_id: "{{input.channel_id}}", limit: "{{input.limit}}" } },
+        {
+          id: "save",
+          tool: "artifact",
+          needs: ["read"],
+          if: "read.ok",
+          args: { action: "write", name: "incident-timeline.md", content: "# Incident timeline\n\n{{read.output}}" },
+        },
+      ],
+      output: { template: "Incident timeline saved." },
+    },
+  },
+  {
+    key: "faq-builder",
+    weight: 100,
+    definition: {
+      name: "Build FAQ from questions",
+      description: "Research a list of questions and compile an FAQ artifact.",
+      triggers: ["build faq", "faq document", "answer these questions"],
+      inputs: { questions: { type: "json", required: true } },
+      nodes: [
+        {
+          id: "research_each",
+          tool: "sandbox_web_search",
+          foreach: "{{input.questions}}",
+          args: { query: "{{item}}" },
+          retry: { attempts: 2, backoff_ms: 1000 },
+        },
+        {
+          id: "save",
+          tool: "artifact",
+          needs: ["research_each"],
+          args: { action: "write", name: "faq.md", content: "# FAQ\n\n{{research_each.output}}" },
+        },
+      ],
+      output: { template: "FAQ saved." },
+    },
+  },
+  {
+    key: "glossary-builder",
+    weight: 100,
+    definition: {
+      name: "Build glossary",
+      description: "Research a list of terms and compile a glossary artifact.",
+      triggers: ["build glossary", "define terms", "glossary"],
+      inputs: { terms: { type: "json", required: true } },
+      nodes: [
+        {
+          id: "research_each",
+          tool: "sandbox_web_search",
+          foreach: "{{input.terms}}",
+          args: { query: "{{item}} definition" },
+          retry: { attempts: 2, backoff_ms: 1000 },
+        },
+        {
+          id: "save",
+          tool: "artifact",
+          needs: ["research_each"],
+          args: { action: "write", name: "glossary.md", content: "# Glossary\n\n{{research_each.output}}" },
+        },
+      ],
+      output: { template: "Glossary saved." },
+    },
+  },
+  {
+    key: "release-notes-draft",
+    weight: 100,
+    definition: {
+      name: "Draft release notes",
+      description: "Research recent changes for a product and draft release notes.",
+      triggers: ["release notes", "what's new", "changelog draft"],
+      inputs: { product: { type: "string", required: true }, version: { type: "string", required: false } },
+      nodes: [
+        { id: "research", tool: "sandbox_web_search", args: { query: "{{input.product}} {{input.version}} release notes changes" } },
+        {
+          id: "save",
+          tool: "artifact",
+          needs: ["research"],
+          if: "research.ok",
+          args: { action: "write", name: "release-notes.md", content: "# Release notes: {{input.product}}\n\n{{research.output}}" },
+        },
+      ],
+      output: { template: "Release notes drafted." },
+    },
+  },
+  {
+    key: "docs-lookup-brief",
+    weight: 100,
+    definition: {
+      name: "Docs lookup → artifact",
+      description: "Search documentation for a topic and save a brief.",
+      triggers: ["docs lookup", "find documentation", "how to"],
+      inputs: { topic: { type: "string", required: true } },
+      nodes: [
+        { id: "search", tool: "sandbox_web_search", args: { query: "{{input.topic}} documentation" } },
+        {
+          id: "save",
+          tool: "artifact",
+          needs: ["search"],
+          if: "search.ok",
+          args: { action: "write", name: "docs-brief.md", content: "# {{input.topic}}\n\n{{search.output}}" },
+        },
+      ],
+      output: { template: "Docs brief saved." },
+    },
+  },
+  {
+    key: "price-watch-alert",
+    weight: 100,
+    definition: {
+      name: "Price watch → Discord",
+      description: "Search for a product's price and post an alert to Discord.",
+      triggers: ["price check", "price alert", "how much does"],
+      inputs: { product: { type: "string", required: true }, channel_id: { type: "string", required: true } },
+      nodes: [
+        { id: "search", tool: "sandbox_web_search", args: { query: "{{input.product}} price" } },
+        {
+          id: "post",
+          tool: "discord_send_message",
+          needs: ["search"],
+          if: "search.ok",
+          args: { channel_id: "{{input.channel_id}}", content: "💲 {{input.product}} price:\n{{search.output}}" },
+        },
+      ],
+      output: { template: "Posted price check." },
+    },
+  },
+  {
+    key: "news-roundup-discord",
+    weight: 100,
+    definition: {
+      name: "News roundup → Discord",
+      description: "Research several news topics and post a roundup to Discord.",
+      triggers: ["news roundup", "daily news", "news digest"],
+      inputs: { topics: { type: "json", required: true }, channel_id: { type: "string", required: true } },
+      nodes: [
+        {
+          id: "search_each",
+          tool: "sandbox_web_search",
+          foreach: "{{input.topics}}",
+          args: { query: "latest news: {{item}}" },
+          retry: { attempts: 2, backoff_ms: 1000 },
+        },
+        {
+          id: "post",
+          tool: "discord_send_message",
+          needs: ["search_each"],
+          args: { channel_id: "{{input.channel_id}}", content: "📰 News roundup:\n{{search_each.output}}" },
+        },
+      ],
+      output: { template: "Posted news roundup." },
+    },
+  },
 ]
 const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL })
 let inserted = 0

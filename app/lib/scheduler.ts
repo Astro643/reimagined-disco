@@ -10,10 +10,13 @@ import { claimSchedule, createRun, discordLinkFor, dueSchedules, getPlanInfo, ty
 import { fetchGuildEntities } from "./fastlane.ts";
 import {
   findUnknownReferences,
+  resolveBlueprintInputs,
   resolvePlanReferences,
   unresolvedReferenceMessage,
   unknownReferenceMessage,
 } from "./plan-check.ts";
+import * as dagStore from "./dag-store.ts";
+import { startBlueprintRun, type BlueprintInputResolver } from "./dag-runner.ts";
 import { startAgentRun } from "./runner.ts";
 import { nextRunAt, type ScheduleSpec } from "./schedules.ts";
 import { planKind } from "./tier.ts";
@@ -44,7 +47,26 @@ async function fireSchedule(row: ScheduleRow) {
       apps: await appsForPlanning(row.user_id, kind),
       credits: { userId: row.user_id, plan: kind },
       guildEntities: guildId ? () => fetchGuildEntities(guildId) : undefined,
+      blueprints: await dagStore.blueprintCatalogForPrompt(row.user_id, row.prompt).catch(() => undefined),
     });
+    if (result.type === "blueprint") {
+      // The schedule's prompt matched a saved automation: run the real DAG (same gating and input
+      // resolution as a Console-triggered blueprint run).
+      const entities = guildId ? await fetchGuildEntities(guildId).catch(() => null) : null;
+      const resolveInputs: BlueprintInputResolver | undefined = entities
+        ? async (inputs) => resolveBlueprintInputs(inputs, entities)
+        : undefined;
+      const started = await startBlueprintRun({
+        userId: row.user_id,
+        key: result.key,
+        inputs: result.inputs,
+        ctx: { userId: row.user_id, guildId, plan: kind === "free" ? "free" : "trial", free: kind === "free" },
+        resolveInputs,
+      });
+      if (started.ok) console.log(`[schedule] ${row.id}: started blueprint run ${started.run.id} (${result.key})`);
+      else console.warn(`[schedule] ${row.id}: blueprint "${result.key}" refused: ${started.detail}`);
+      return;
+    }
     if (result.type !== "plan") return; // the model answered instead of planning — nothing to run
 
     // Same reference resolution the execute endpoint applies to model-written plans.
