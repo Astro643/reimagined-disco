@@ -65,10 +65,11 @@ function verificationRequired() {
   return mailConfigured()
 }
 
-// Where a signed-in user belongs: plan first, then email verification.
+// Where a signed-in user belongs: email verification first, then plan. Verifying before the
+// plan choice means the trial clock only starts once the person can actually use it.
 function postAuthPath(user: SessionUser, fallback = CONSOLE_PATH) {
-  if (!effectivePlan(user)) return "/plan"
   if (verificationRequired() && !user.emailVerified) return "/verify"
+  if (!effectivePlan(user)) return "/plan"
   return fallback
 }
 
@@ -508,9 +509,11 @@ export default createController(routes, {
         } catch (error) {
           console.error("[auth] signup IP record failed:", error)
         }
-        // Carry the session cookie forward; plan selection (and the
-        // verification email) happens next.
-        const res = redirect("/plan", 303)
+        // Verify-first: the verification email goes out at signup and plan selection waits
+        // until the address is confirmed, so the trial clock starts when the plan is picked.
+        if (verificationRequired()) await sendVerificationForUser(email, CONSOLE_PATH)
+        // Carry the session cookie forward; verification, then plan selection, happens next.
+        const res = redirect(verificationRequired() ? "/verify" : "/plan", 303)
         for (const cookie of getSetCookies(result.headers)) res.headers.append("set-cookie", cookie)
         return res
       } catch (error) {
@@ -525,6 +528,7 @@ export default createController(routes, {
     },
     async planView(context) {
       const user = await requireUser(context.request)
+      if (user && verificationRequired() && !user.emailVerified) return redirect("/verify", 303)
       return context.render(
         <Document meta={planMeta}>
           <PlanPage
@@ -538,6 +542,8 @@ export default createController(routes, {
     async planSubmit(context) {
       const user = await requireUser(context.request)
       if (!user) return redirect("/login?next=/plan", 303)
+      // Verify-first: no plan (and no trial clock) until the email is confirmed.
+      if (verificationRequired() && !user.emailVerified) return redirect("/verify", 303)
       const parsed = parseSafe(PlanForm, await context.request.formData())
       const current = effectivePlan(user)
       const renderError = (error: string, status = 400) =>
@@ -565,16 +571,6 @@ export default createController(routes, {
       } catch (error) {
         console.error("[auth] plan update failed:", error)
         return renderError("Could not save your plan. Please try again.", 500)
-      }
-      // First plan choice triggers the verification email (when mail is set up).
-      if (verificationRequired() && !user.emailVerified && user.email) {
-        await sendVerificationForUser(user.email, CONSOLE_PATH)
-        const mailError = recentMailFailure()
-        return context.render(
-          <Document meta={verifyMeta}>
-            <VerifyPage email={user.email} sent error={mailError ? `We couldn't send the verification email: ${mailError}` : undefined} />
-          </Document>,
-        )
       }
       return redirect(CONSOLE_PATH, 303)
     },

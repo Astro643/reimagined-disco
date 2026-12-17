@@ -155,6 +155,9 @@ export function WelcomePage(handle: Handle<WelcomePageProps>) {
               <p class="wl-note">{"Discord linking isn't set up on this deployment yet. Ask whoever runs it, then come back."}</p>
             ) : (
               <>
+                <p class="wl-note">
+                  {"Discord only lets bots take actions on a server, so Controller runs as one — that's why this step needs a bot and the Manage Server permission."}
+                </p>
                 <ol class="wl-steps">
                   <li>
                     {p.inviteUrl ? <a href={p.inviteUrl} target="_blank" rel="noopener noreferrer">{"Add the bot to your server"}</a> : "Add the bot to your server"}
@@ -188,6 +191,15 @@ export function WelcomePage(handle: Handle<WelcomePageProps>) {
                 </li>
                 <li>{"If a channel has special permissions, the bot needs access to that channel to act in it."}</li>
                 <li>{"I never ping @everyone, @here or roles in messages I send."}</li>
+              </ul>
+            </details>
+            <details class="wl-more">
+              <summary>{"What about Gmail, Slack and other apps?"}</summary>
+              <ul>
+                <li>
+                  {"Connecting an app like Gmail, Calendar, Slack or Notion opens that service's own sign-in page — you briefly leave Controller and come straight back. Controller never sees your password, and you can disconnect any time in Settings."}
+                </li>
+                <li>{"You don't need to connect anything to start — Search and Computer work on their own."}</li>
               </ul>
             </details>
             </section>

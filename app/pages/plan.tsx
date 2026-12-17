@@ -55,7 +55,7 @@ export function PlanPage(handle: Handle<PlanPageProps>) {
           </a>
           <h1>{"Choose your plan"}</h1>
           <p class="lead">
-            {"Every plan includes Computer — a sandboxed machine for tasks — metered in compute credits denominated in dollars. Trial includes up to $50 a month of compute (max $12 a week); Free up to $10 a month (max $2.50 a week). The Console's Usage panel shows exactly what's left."}
+            {"Every plan includes Computer — a sandboxed machine for tasks — billed in compute credits priced in dollars. Trial includes up to $50 a month of compute (max $12 a week); Free up to $10 a month (max $2.50 a week). The Console's Usage panel shows exactly what's left."}
           </p>
           {error ? <p class="auth-err" role="alert">{error}</p> : null}
           {notice ? <p class="auth-ok" role="status">{notice}</p> : null}
