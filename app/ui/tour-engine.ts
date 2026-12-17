@@ -139,11 +139,6 @@ export function startTour(): () => void {
     }
   }
 
-  function tick() {
-    frame = requestAnimationFrame(tick)
-    paint()
-  }
-
   function go(offset: number) {
     if (!state) return
     const all = steps()
@@ -193,7 +188,15 @@ export function startTour(): () => void {
     { capture: true, signal: listeners.signal },
   )
 
-  tick()
+  // Paint on demand only — every state change flows through onClick/go/load. The old perpetual
+  // rAF loop ran the full paint ~60x/second forever, which kept the main thread busy and made
+  // automated checks see the page as never settling. boot() still retries a frame at a time until
+  // the tour root exists (the script can run before the markup does), then stops for good.
+  const boot = () => {
+    if (root()) paint()
+    else frame = requestAnimationFrame(boot)
+  }
+  boot()
   return () => {
     cancelAnimationFrame(frame)
     listeners.abort()
