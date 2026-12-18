@@ -4,8 +4,8 @@
   "type": "module",
   "packageManager": "npm@11.13.0",
   "scripts": {
-    "dev": "cross-env NODE_ENV=development node --watch --import remix/node-tsx server.ts",
-    "start": "cross-env NODE_ENV=production node --import remix/node-tsx server.ts",
+    "dev": "cross-env NODE_ENV=development node --watch --env-file-if-exists=.env --import remix/node-tsx server.ts",
+    "start": "cross-env NODE_ENV=production node --env-file-if-exists=.env --import remix/node-tsx server.ts",
     "build": "tsc --noEmit",
     "typecheck": "tsc --noEmit",
     "test": "npm run test:remix && npm run test:node",
