@@ -1,4 +1,5 @@
 import { executeAgentTool, PREMIUM_TOOLS, type AgentToolContext, type AgentToolCall } from "./agent-tools.ts"
+import { APPROVALS_ENABLED, requiresApproval as ruleRequiresApproval, taintsRun, type ApprovalContext } from "./tool-rules.ts"
 import {
   coerceBlueprintInputs,
   evalCondition,
@@ -52,6 +53,7 @@ async function runNode(
   scope: SlotScope,
   ctx: AgentToolContext,
   runId: string,
+  approvalCtx: ApprovalContext,
 ): Promise<NodeResult> {
   const attempts = Math.max(1, Math.min(5, node.retry?.attempts ?? 1))
   const backoff = Math.min(10_000, Math.max(0, node.retry?.backoff_ms ?? 500))
@@ -77,6 +79,16 @@ async function runNode(
       tool: node.tool,
       label: node.label ?? node.id,
       arguments: (typeof args === "object" && args !== null ? args : {}) as Record<string, unknown>,
+    }
+    // Same gate the agent runner honours: while approvals are enabled, a call the rules say
+    // needs a person must never execute unattended. Blueprint runs have no approval surface,
+    // so the node fails loudly instead of bypassing the rule.
+    if (APPROVALS_ENABLED && ruleRequiresApproval(call.tool, call.arguments, approvalCtx)) {
+      return {
+        ok: false,
+        output: `"${call.tool}" needs owner approval, which blueprint runs do not support.`,
+        attempts: 0,
+      }
     }
     let result = { ok: false, output: "" }
     for (let attempt = 1; attempt <= attempts; attempt++) {
@@ -143,6 +155,11 @@ export async function executeDagRun(runId: string, ctx: AgentToolContext): Promi
 
   const scope: SlotScope = { inputs, nodes: new Map() }
   const nodeResults: Record<string, { ok: boolean; output?: string; skipped?: boolean; attempts?: number }> = {}
+  // Approval context mirrors the agent runner: openNetwork on every non-free plan, and tainted
+  // once any node has returned content a stranger could have written.
+  const openNetwork = ctx.free !== true
+  let tainted = false
+  const approvalCtx: ApprovalContext = { openNetwork, get tainted() { return tainted } }
   let cancelled = false
   let failed = false
 
@@ -188,7 +205,8 @@ export async function executeDagRun(runId: string, ctx: AgentToolContext): Promi
         }
 
         await updateNodeState(runId, node.id, { status: "running", started_at: new Date().toISOString() })
-        const result = await runNode(node, scope, { ...ctx, runId }, runId)
+        const result = await runNode(node, scope, { ...ctx, runId }, runId, approvalCtx)
+        if (result.ok && result.skipped !== true && taintsRun(node.tool, { openNetwork })) tainted = true
         scope.nodes.set(node.id, { ok: result.ok, output: result.output, json: result.json, skipped: result.skipped === true })
         nodeResults[node.id] = {
           ok: result.ok,

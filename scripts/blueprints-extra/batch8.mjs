@@ -824,31 +824,6 @@ export default [
     },
   },
   {
-    key: "notion-database-status-slack",
-    weight: 100,
-    definition: {
-      name: "Notion DB status → Slack",
-      description: "Query a Notion database, summarize, and post a status to Slack.",
-      triggers: ["notion database to slack", "notion status slack", "db summary slack"],
-      inputs: { database_id: { type: "string", required: true }, channel: { type: "string", required: true }, limit: { type: "number", default: 20 } },
-      nodes: [
-        {
-          id: "query",
-          tool: "composio_execute",
-          args: { tool_slug: "NOTION_QUERY_DATABASE", arguments: { database_id: "{{input.database_id}}", page_size: "{{input.limit}}" } },
-        },
-        {
-          id: "post",
-          tool: "composio_execute",
-          needs: ["query"],
-          if: "query.ok",
-          args: { tool_slug: "SLACK_CHAT_POST_MESSAGE", arguments: { channel: "{{input.channel}}", markdown_text: "📊 Notion database update\n{{query.output}}" } },
-        },
-      ],
-      output: { template: "Database status posted to Slack." },
-    },
-  },
-  {
     key: "notion-page-comment",
     weight: 100,
     definition: {
@@ -1002,7 +977,7 @@ export default [
     definition: {
       name: "Notion DB → Slack summary",
       description: "Query a Notion database and post a summary to a Slack channel.",
-      triggers: ["share notion database slack", "post notion db slack", "notion summary slack"],
+      triggers: ["notion database to slack", "share notion database slack", "post notion db slack", "notion summary slack"],
       inputs: { database_id: { type: "string", required: true }, channel: { type: "string", required: true }, limit: { type: "number", default: 20 } },
       nodes: [
         {
