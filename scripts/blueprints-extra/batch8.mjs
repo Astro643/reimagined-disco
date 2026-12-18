@@ -88,7 +88,7 @@ export default [
         {
           id: "list",
           tool: "composio_execute",
-          args: { tool_slug: "SLACK_LIST_CHANNELS", arguments: { limit: "{{input.limit}}" } },
+          args: { tool_slug: "SLACK_LIST_ALL_CHANNELS", arguments: { limit: "{{input.limit}}" } },
         },
         {
           id: "save",
@@ -170,7 +170,7 @@ export default [
         {
           id: "upload",
           tool: "composio_execute",
-          args: { tool_slug: "SLACK_UPLOAD_FILE", arguments: { channel: "{{input.channel}}", filename: "{{input.filename}}", content: "{{input.content}}" } },
+          args: { tool_slug: "SLACK_UPLOAD_OR_CREATE_A_FILE_IN_SLACK", arguments: { channels: "{{input.channel}}", filename: "{{input.filename}}", title: "{{input.filename}}", content: "{{input.content}}" } },
         },
       ],
       output: { template: "Uploaded {{input.filename}} to Slack." },
@@ -188,7 +188,7 @@ export default [
         {
           id: "list",
           tool: "composio_execute",
-          args: { tool_slug: "SLACK_LIST_USERS", arguments: { limit: "{{input.limit}}" } },
+          args: { tool_slug: "SLACK_LIST_ALL_USERS", arguments: { limit: "{{input.limit}}" } },
         },
         {
           id: "save",
@@ -213,7 +213,7 @@ export default [
         {
           id: "react",
           tool: "composio_execute",
-          args: { tool_slug: "SLACK_ADD_REACTION", arguments: { channel: "{{input.channel}}", timestamp: "{{input.timestamp}}", name: "{{input.name}}" } },
+          args: { tool_slug: "SLACK_ADD_REACTION_TO_AN_ITEM", arguments: { channel: "{{input.channel}}", timestamp: "{{input.timestamp}}", name: "{{input.name}}" } },
         },
       ],
       output: { template: "Reaction added." },
@@ -231,7 +231,7 @@ export default [
         {
           id: "set",
           tool: "composio_execute",
-          args: { tool_slug: "SLACK_SET_CHANNEL_TOPIC", arguments: { channel: "{{input.channel}}", topic: "{{input.topic}}" } },
+          args: { tool_slug: "SLACK_SET_THE_TOPIC_OF_A_CONVERSATION", arguments: { channel: "{{input.channel}}", topic: "{{input.topic}}" } },
         },
       ],
       output: { template: "Topic updated." },
@@ -376,7 +376,7 @@ export default [
         {
           id: "fetch",
           tool: "composio_execute",
-          args: { tool_slug: "SLACK_FETCH_MESSAGE", arguments: { channel: "{{input.channel}}", ts: "{{input.ts}}" } },
+          args: { tool_slug: "SLACK_FETCH_MESSAGE_THREAD_FROM_A_CONVERSATION", arguments: { channel: "{{input.channel}}", ts: "{{input.ts}}" } },
         },
         {
           id: "save",
@@ -717,7 +717,7 @@ export default [
         {
           id: "fetch",
           tool: "composio_execute",
-          args: { tool_slug: "NOTION_FETCH_PAGE", arguments: { page_id: "{{input.page_id}}" } },
+          args: { tool_slug: "NOTION_FETCH_BLOCK_CONTENTS", arguments: { block_id: "{{input.page_id}}" } },
         },
         {
           id: "save",
@@ -860,7 +860,7 @@ export default [
         {
           id: "comment",
           tool: "composio_execute",
-          args: { tool_slug: "NOTION_ADD_COMMENT", arguments: { page_id: "{{input.page_id}}", markdown: "{{input.comment}}" } },
+          args: { tool_slug: "NOTION_CREATE_COMMENT", arguments: { parent_page_id: "{{input.page_id}}", comment: { content: "{{input.comment}}" } } },
         },
       ],
       output: { template: "Comment added." },
