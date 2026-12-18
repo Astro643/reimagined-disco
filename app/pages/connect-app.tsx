@@ -43,6 +43,7 @@ export function ConnectAppPage(handle: Handle<ConnectAppPageProps>) {
             <a
               class="btn btn-primary"
               href={`/settings/apps/connect?app=${encodeURIComponent(app)}&confirm=1`}
+              data-rmx-document
             >
               {`Continue to ${name} sign-in`}
             </a>
