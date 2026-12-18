@@ -582,3 +582,77 @@ export function coerceBlueprintInputs(
   }
   return { inputs, missing }
 }
+
+// Best-effort slot filling for the deterministic blueprint route: the router fires without a
+// model call, so required inputs are extracted with simple patterns (quoted text, #channel,
+// @user, email, URL, numbers, trigger-stripped remainder). Returns null when any required
+// input can't be filled confidently — the caller then falls back to the model planner.
+export function fillBlueprintInputs(def: DagBlueprint, prompt: string): Record<string, unknown> | null {
+  const specs = def.inputs ?? {}
+  const inputs: Record<string, unknown> = {}
+  const channelRef = prompt.match(/#([A-Za-z0-9_-]{1,100})/)
+  const userRef = prompt.match(/@([A-Za-z0-9_.-]{1,100})/)
+  const emailRef = prompt.match(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/)
+  const urlRef = prompt.match(/https?:\/\/[^\s)"'<]+/)
+  const numRef = prompt.match(/\b(\d{1,6})\b/)
+  const quoted = prompt.match(/"([^"]{1,500})"|'([^']{1,500})'/)
+  const quotedText = quoted ? (quoted[1] ?? quoted[2])?.trim() : undefined
+
+  // Free-text remainder: the prompt minus the matched trigger phrases and quoted spans.
+  let remainder = prompt
+  for (const t of def.triggers ?? []) {
+    const idx = remainder.toLowerCase().indexOf(t.toLowerCase())
+    if (idx >= 0) remainder = remainder.slice(0, idx) + remainder.slice(idx + t.length)
+  }
+  remainder = remainder.replace(/"[^"]*"|'[^']*'/g, " ").replace(/\s+/g, " ").trim()
+
+  let consumedNumber = false
+  const textInputs: string[] = []
+  for (const [name, spec] of Object.entries(specs)) {
+    const required = spec.required === true && spec.default === undefined
+    if (!required && spec.default !== undefined) continue
+    const n = name.toLowerCase()
+    const type = spec.type ?? "string"
+    let v: unknown
+    if (/channel/.test(n) && channelRef) v = `#${channelRef[1]}`
+    else if (/user|member|recipient/.test(n) && userRef) v = `@${userRef[1]}`
+    else if (/email|mail/.test(n) && emailRef) v = emailRef[0]
+    else if (/url|link|site|page|endpoint|webhook/.test(n) && urlRef) v = urlRef[0]
+    else if (
+      (type === "number" || (spec.type === undefined && /^(limit|count|max|amount|timeout|days?|hours?|minutes?)/.test(n))) &&
+      numRef
+    ) { v = Number(numRef[1]); consumedNumber = true }
+    else if (type === "boolean") { if (required) return null }
+    else if (type === "json") { if (required) return null }
+    else if (type === "string" && required) textInputs.push(name)
+    else continue // optional string/number with no pattern hit — leave unset
+    if (v !== undefined) inputs[name] = v
+  }
+
+  // Free-text inputs: one gets the quoted span or the trigger-stripped remainder; several
+  // can't be told apart, so only auto-fill when the split is unambiguous. Slots already claimed
+  // by pattern (#channel, @user, email, URL, the consumed number) are stripped from the text.
+  if (textInputs.length) {
+    let freeText = remainder
+    for (const ref of [channelRef?.[0], userRef?.[0], emailRef?.[0], urlRef?.[0]]) {
+      if (ref) freeText = freeText.replace(ref, " ")
+    }
+    if (consumedNumber && numRef) freeText = freeText.replace(numRef[0], " ")
+    freeText = freeText.replace(/\s+/g, " ").trim()
+    if (textInputs.length === 1) {
+      const source = quotedText ?? freeText
+      if (!source) return null
+      inputs[textInputs[0]] = source.slice(0, 2000)
+    } else if (textInputs.length === 2 && quotedText && freeText && freeText !== quotedText) {
+      inputs[textInputs[0]] = quotedText.slice(0, 2000)
+      inputs[textInputs[1]] = freeText.slice(0, 2000)
+    } else {
+      return null
+    }
+  }
+
+  for (const [name, spec] of Object.entries(specs)) {
+    if (spec.required === true && spec.default === undefined && inputs[name] === undefined) return null
+  }
+  return inputs
+}

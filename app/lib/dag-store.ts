@@ -1,6 +1,6 @@
 import { sql } from "remix/data-table"
 import { pool, select } from "./db.ts"
-import type { DagBlueprint, DagBlueprintRow, DagRunNodeState, DagRunRow } from "./dag.ts"
+import { fillBlueprintInputs, type DagBlueprint, type DagBlueprintRow, type DagRunNodeState, type DagRunRow } from "./dag.ts"
 
 // All DAG persistence. Blueprint rows are versioned: (user_id, key, version) is unique, and a
 // key may hold several `active` versions at once — that is the A/B mechanism: triggering by key
@@ -243,35 +243,69 @@ const CAT_STOP = new Set(
 const catTokens = (s: string) =>
   s.toLowerCase().match(/[a-z0-9]+/g)?.filter((t) => t.length >= 3 && !CAT_STOP.has(t)) ?? []
 
+function scoreBlueprintRows(rows: DagBlueprintRow[], prompt: string): { row: DagBlueprintRow; score: number; trigger: boolean }[] {
+  const seen = new Set<string>()
+  const promptTokens = new Set(catTokens(prompt))
+  const promptLower = prompt.toLowerCase()
+  const scored: { row: DagBlueprintRow; score: number; trigger: boolean }[] = []
+  for (const row of rows) {
+    if (row.status !== "active" || seen.has(row.key)) continue
+    seen.add(row.key)
+    let score = 0
+    let trigger = false
+    for (const t of row.definition.triggers ?? []) {
+      if (t && promptLower.includes(t.toLowerCase())) {
+        score += 10
+        trigger = true
+      }
+    }
+    const hay = catTokens(`${row.key.replace(/[-_]/g, " ")} ${row.definition.name} ${row.definition.description ?? ""}`)
+    score += hay.filter((t) => promptTokens.has(t)).length
+    scored.push({ row, score, trigger })
+  }
+  // Stable sort keeps key order on ties; rows arrive ordered by key, version DESC so the first row
+  // per key is already the highest active version.
+  scored.sort((a, b) => b.score - a.score)
+  return scored
+}
+
 export async function blueprintCatalogForPrompt(
   userId: string,
   prompt: string,
   limit = CATALOG_LIMIT,
 ): Promise<BlueprintCatalogEntry[]> {
   const rows = await listBlueprints(userId)
-  const seen = new Set<string>()
-  const promptTokens = new Set(catTokens(prompt))
-  const promptLower = prompt.toLowerCase()
-  const scored: { row: DagBlueprintRow; score: number }[] = []
-  for (const row of rows) {
-    if (row.status !== "active" || seen.has(row.key)) continue
-    seen.add(row.key)
-    let score = 0
-    for (const trigger of row.definition.triggers ?? []) {
-      if (trigger && promptLower.includes(trigger.toLowerCase())) score += 10
-    }
-    const hay = catTokens(`${row.key.replace(/[-_]/g, " ")} ${row.definition.name} ${row.definition.description ?? ""}`)
-    score += hay.filter((t) => promptTokens.has(t)).length
-    scored.push({ row, score })
-  }
-  // Stable sort keeps key order on ties; rows arrive ordered by key, version DESC so the first row
-  // per key is already the highest active version.
-  scored.sort((a, b) => b.score - a.score)
-  return scored.slice(0, limit).map(({ row }) => {
+  return scoreBlueprintRows(rows, prompt).slice(0, limit).map(({ row }) => {
     const def = row.definition
     const inputs = Object.entries(def.inputs ?? {})
       .map(([name, spec]) => `${name}${spec.required ? "*" : ""}:${spec.type ?? "string"}`)
       .join(", ")
     return { key: row.key, name: def.name, description: def.description, inputs: inputs || undefined }
   })
+}
+
+export interface BlueprintRouteMatch {
+  key: string
+  name: string
+  inputs: Record<string, unknown>
+  definition: DagBlueprint
+}
+
+// Deterministic automation router — runs before the planner model so a confident match costs no
+// model call at all. Deliberately conservative: a declared trigger phrase must appear, the winner
+// must beat the runner-up by a margin, and every required input must auto-fill; anything else
+// falls through to the model planner (which still gets the scored catalog).
+const ROUTE_MIN_SCORE = 15
+const ROUTE_MARGIN = 6
+
+export async function matchBlueprintRoute(userId: string, prompt: string): Promise<BlueprintRouteMatch | null> {
+  const rows = await listBlueprints(userId)
+  const scored = scoreBlueprintRows(rows, prompt)
+  const top = scored[0]
+  const second = scored[1]
+  if (!top || !top.trigger || top.score < ROUTE_MIN_SCORE) return null
+  if (second && second.score >= 10 && top.score - second.score < ROUTE_MARGIN) return null
+  const inputs = fillBlueprintInputs(top.row.definition, prompt)
+  if (!inputs) return null
+  return { key: top.row.key, name: top.row.definition.name, inputs, definition: top.row.definition }
 }

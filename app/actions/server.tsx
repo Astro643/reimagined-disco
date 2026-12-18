@@ -165,6 +165,11 @@ function planKindOf(actor: SessionUser | "agent" | "unverified") {
   return actor === "agent" || actor === "unverified" ? null : planKind(actor)
 }
 
+// Deterministic blueprint routing skips the planner model entirely. The credit ledger is
+// integer cents (debitCredits floors), so the smallest non-zero fee is 1¢ — the blueprint still
+// costs far less than the AI path (2¢ plan call + turn calls + critic). Set to 0 for free routing.
+const BLUEPRINT_ROUTE_CENTS = 1
+
 async function ownedRun(request: Request, id: string): Promise<RunRow | Response> {
   const actor = await actorOrDeny(request)
   if (actor instanceof Response) return actor
@@ -312,6 +317,24 @@ export async function agentPreview(context: { request: Request }) {
     // work to helpers (which can). The runner enforces this for the whole run, so it travels inside the plan.
     const off = parseToolsOff(body.scope === "search" ? [...(Array.isArray(body.off) ? body.off : []), "code", "subagents"] : body.off)
     const files = await attachedFiles(actor, body.files)
+    // Deterministic automation route: a confident blueprint match skips the planner model
+    // entirely — no plan call, no turn calls, no critic, and no catalog fetch. Only fires when
+    // the user hasn't restricted tools (off/search scope) and the blueprint stays inside the
+    // plan's tool scope; anything ambiguous falls through to the model planner below.
+    if (!off.length) {
+      const bpRoute = await dagStore.matchBlueprintRoute(userIdOf(actor), prompt).catch(() => null)
+      const premiumBlocked =
+        free && bpRoute !== null && bpRoute.definition.nodes.some((n) => PREMIUM_TOOLS.has(n.tool))
+      if (bpRoute && !premiumBlocked) {
+        if (actor !== "agent") {
+          await debitCredits(userIdOf(actor), planKindOf(actor) ?? "free", BLUEPRINT_ROUTE_CENTS, "blueprint_route").catch(() => null)
+        }
+        return agentPlanResponse(
+          { type: "blueprint", prompt, summary: bpRoute.name, key: bpRoute.key, inputs: bpRoute.inputs },
+          actor !== "agent" ? BLUEPRINT_ROUTE_CENTS : undefined,
+        )
+      }
+    }
     const planOpts = {
       discordConnected,
       plan: free ? ("free" as const) : ("full" as const),

@@ -6,6 +6,7 @@
 
 import { appsForPlanning } from "./composio-config.ts";
 import { generateAgentPlan } from "./agent.ts";
+import { PREMIUM_TOOLS } from "./agent-tools.ts";
 import { claimSchedule, createRun, discordLinkFor, dueSchedules, getPlanInfo, type ScheduleRow } from "./db.ts";
 import { fetchGuildEntities } from "./fastlane.ts";
 import {
@@ -41,14 +42,27 @@ async function fireSchedule(row: ScheduleRow) {
     const guildId = discordConnected
       ? (await discordLinkFor(row.user_id).catch(() => null))?.guild_id ?? null
       : null;
-    const result = await generateAgentPlan(row.prompt, {
-      discordConnected,
-      plan: kind === "free" ? "free" : "full",
-      apps: await appsForPlanning(row.user_id, kind),
-      credits: { userId: row.user_id, plan: kind },
-      guildEntities: guildId ? () => fetchGuildEntities(guildId) : undefined,
-      blueprints: await dagStore.blueprintCatalogForPrompt(row.user_id, row.prompt).catch(() => undefined),
-    });
+    // Deterministic route first: a confident blueprint match skips the planner model call (and
+    // its charge) entirely. Ambiguous prompts fall through to the model as before.
+    const route = await dagStore.matchBlueprintRoute(row.user_id, row.prompt).catch(() => null);
+    const routeUsable =
+      route !== null && !(kind === "free" && route.definition.nodes.some((n) => PREMIUM_TOOLS.has(n.tool)));
+    const result = routeUsable
+      ? {
+          type: "blueprint" as const,
+          prompt: row.prompt,
+          summary: route.name,
+          key: route.key,
+          inputs: route.inputs,
+        }
+      : await generateAgentPlan(row.prompt, {
+          discordConnected,
+          plan: kind === "free" ? "free" : "full",
+          apps: await appsForPlanning(row.user_id, kind),
+          credits: { userId: row.user_id, plan: kind },
+          guildEntities: guildId ? () => fetchGuildEntities(guildId) : undefined,
+          blueprints: await dagStore.blueprintCatalogForPrompt(row.user_id, row.prompt).catch(() => undefined),
+        });
     if (result.type === "blueprint") {
       // The schedule's prompt matched a saved automation: run the real DAG (same gating and input
       // resolution as a Console-triggered blueprint run).

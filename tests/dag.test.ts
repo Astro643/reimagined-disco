@@ -3,11 +3,13 @@ import { describe, it } from "remix/test"
 
 import {
   evalCondition,
+  fillBlueprintInputs,
   renderTemplate,
   resolveArgs,
   resolveForeach,
   topoLevels,
   validateBlueprint,
+  type DagBlueprint,
   type SlotScope,
 } from "../app/lib/dag.ts"
 
@@ -125,5 +127,73 @@ describe("conditions", () => {
     assert.equal(evalCondition("search.ok && fail.ok", s), false)
     assert.equal(evalCondition("search.ok || fail.ok", s), true)
     assert.equal(evalCondition("search.ok && (input.channel == general)", s), true)
+  })
+})
+
+describe("fillBlueprintInputs", () => {
+  const def = (over: Partial<DagBlueprint> = {}): DagBlueprint => ({
+    name: "t",
+    inputs: {
+      topic: { type: "string", required: true },
+      channel: { type: "string" },
+      limit: { type: "number" },
+    },
+    nodes: [{ id: "a", tool: "artifact", args: {} }],
+    ...over,
+  })
+
+  it("fills free text from the trigger-stripped remainder", () => {
+    const r = fillBlueprintInputs(
+      def({ triggers: ["search the web for"] }),
+      'search the web for "solid state batteries" please',
+    )
+    assert.equal(r?.topic, "solid state batteries")
+  })
+
+  it("falls back to the remainder when nothing is quoted", () => {
+    const r = fillBlueprintInputs(def({ triggers: ["search the web for"] }), "search the web for EV news")
+    assert.equal(r?.topic, "EV news")
+  })
+
+  it("extracts channel, limit and optional inputs opportunistically", () => {
+    const r = fillBlueprintInputs(
+      def({
+        triggers: ["post digest to"],
+        inputs: {
+          topic: { type: "string", required: true },
+          channel: { type: "string", required: true },
+          limit: { type: "number", required: true },
+        },
+      }),
+      "post digest to #general top 5 stories about AI",
+    )
+    assert.equal(r?.channel, "#general")
+    assert.equal(r?.limit, 5)
+    assert.equal(r?.topic, "top stories about AI")
+  })
+
+  it("returns null when a required input cannot be filled", () => {
+    const r = fillBlueprintInputs(
+      def({
+        triggers: ["email"],
+        inputs: {
+          topic: { type: "string", required: true },
+          recipient: { type: "string", required: true },
+        },
+      }),
+      "email the team about the offsite",
+    )
+    assert.equal(r, null)
+  })
+
+  it("uses defaults instead of failing on defaulted required inputs", () => {
+    const r = fillBlueprintInputs(
+      def({
+        triggers: ["daily standup"],
+        inputs: { topic: { type: "string", required: true, default: "standup" } },
+      }),
+      "daily standup",
+    )
+    assert.equal(r !== null, true)
   })
 })

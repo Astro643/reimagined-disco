@@ -6,6 +6,12 @@
 import { randomUUID } from "node:crypto"
 import { isDeepStrictEqual } from "node:util"
 import pg from "pg"
+import batch6 from "./blueprints-extra/batch6.mjs"
+import batch7 from "./blueprints-extra/batch7.mjs"
+import batch8 from "./blueprints-extra/batch8.mjs"
+import batch9 from "./blueprints-extra/batch9.mjs"
+import batch10 from "./blueprints-extra/batch10.mjs"
+import TRIGGER_BACKFILL from "./blueprints-extra/triggers.mjs"
 
 const userIds = process.argv.slice(2)
 if (!userIds.length) {
@@ -3411,6 +3417,15 @@ const BLUEPRINTS = [
     },
   },
 ]
+// Extra batches live in scripts/blueprints-extra/ so they can be authored independently.
+BLUEPRINTS.push(...batch6, ...batch7, ...batch8, ...batch9, ...batch10)
+// Backfill triggers on older blueprints that predate the deterministic router — without them
+// they can never win a confident match. Existing triggers always win.
+for (const bp of BLUEPRINTS) {
+  if (!bp.definition.triggers?.length && TRIGGER_BACKFILL[bp.key]) {
+    bp.definition.triggers = TRIGGER_BACKFILL[bp.key]
+  }
+}
 const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL })
 let inserted = 0
 let skipped = 0
