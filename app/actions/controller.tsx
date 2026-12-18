@@ -742,13 +742,11 @@ export default createController(routes, {
       if (!composioEnabled()) {
         return renderSettings(context, user, { error: "Connectors are not available right now.", status: 403 })
       }
-      if (!allowOnce(appConnectByUser, user.id, 10)) {
-        return renderSettings(context, user, { error: "Too many attempts. Try again in a few minutes.", status: 429 })
-      }
-      const app = new URL(context.request.url).searchParams.get("app") ?? ""
+      const params = new URL(context.request.url).searchParams
+      const app = params.get("app") ?? ""
       // One explicit step before leaving for the provider's OAuth page: the first visit shows a
       // confirmation card; only ?confirm=1 (same-origin link from that card) performs the redirect.
-      if (app && new URL(context.request.url).searchParams.get("confirm") !== "1") {
+      if (app && params.get("confirm") !== "1") {
         let name = app
         try {
           const composio = await import("../lib/composio.ts")
@@ -761,6 +759,10 @@ export default createController(routes, {
             <ConnectAppPage app={app} name={name} />
           </Document>,
         )
+      }
+      // Only a real sign-in start counts against the limit; viewing the confirmation card is free.
+      if (app && !allowOnce(appConnectByUser, user.id, 10)) {
+        return renderSettings(context, user, { error: "Too many attempts. Try again in a few minutes.", status: 429 })
       }
       console.info(`[settings] app connect start: ${app} (user ${user.id})`)
       try {
