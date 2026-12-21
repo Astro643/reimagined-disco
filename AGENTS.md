@@ -158,13 +158,10 @@ Single Remix 3.4.0 app: marketing site + Console (Search, Computer, Automations,
   via base64 probe) before it really runs. Runs whose plan includes
   `sandbox_exec` warm the sandbox eagerly at run start (`warmRunBox`). The box
   holds no secrets.
-- Agent model: two backends behind one dispatch (`app/lib/modal-llm.ts`,
-  `modalGenerateJson`), picked by `MODEL`: `modal` (default) = the self-hosted llama-server
-  endpoint (`MODAL_LLM_URL` + optional `MODAL_LLM_TIMEOUT_MS`); `gemini` = `app/lib/gemini-llm.ts`
-  (Google Gemini API, `GEMINI_API_KEY`, `GEMINI_MODEL` default `gemini-3.5-flash-lite` with one
-  automatic fallback to `gemini-3.1-flash-lite` on any failure). Plan, turn, subagent helper
-  loops, critic and Console chat all go through the same dispatch — there is no hosted-LLM
-  fallback beyond the Gemini in-backend model fallback. All llama-server calls send
+- Agent model: one backend (`app/lib/modal-llm.ts`, `modalGenerateJson`) — the
+  self-hosted llama-server endpoint on Modal (`MODAL_LLM_URL` + optional
+  `MODAL_LLM_TIMEOUT_MS`). Plan, turn, subagent helper loops, critic and Console
+  chat all go through it; there is no hosted-LLM fallback. All llama-server calls send
   `response_format: json_object` unless `MODAL_LLM_JSON_MODE=off`. Request routing, fastest first:
   1. `app/lib/intent.ts` — multi-class TF-IDF intent classifier (12 labels,
      verified identical to its sklearn source). Confident Discord intents go
@@ -181,13 +178,13 @@ Single Remix 3.4.0 app: marketing site + Console (Search, Computer, Automations,
      metadata only; the 350M specialist was removed.) Completed runs log
      one `[trajectory]` JSONL line (only when `LOG_TRAJECTORIES=1`; off by default because it
      writes prompts and tool outputs to process logs, which the privacy policy's 30-day deletion does not cover) (steps + answer + route/intent/gateScore +
-     `backend` = `llmBackend()`, i.e. `modal`|`gemini` — filter on it when harvesting
-     fine-tuning data so Gemini trajectories never mix into Modal training sets).
+     `backend` = `llmBackend()` (`modal`) — kept on trajectory rows so future
+     backends can be filtered when harvesting fine-tuning data).
 - Bot-facing JSON API also accepts `Authorization: Bearer $AGENT_API_KEY`.
 
 ## Env vars (see .env.example)
 
-`DATABASE_URL` (Prisma Postgres pooled string), `DB_POOL_MAX` (optional), `BETTER_AUTH_SECRET`, `BETTER_AUTH_URL`, `BETTER_AUTH_API_KEY` (optional, infra dashboard), `MAILEROO_API_KEY`, `MAILEROO_FROM`, `MODEL` (`modal` default, or `gemini`), `MODAL_TOKEN_ID`, `MODAL_TOKEN_SECRET`, `MODAL_LLM_URL` (required when `MODEL=modal`), `MODAL_LLM_TIMEOUT_MS`, `MODAL_LLM_JSON_MODE`, `GEMINI_API_KEY` + `GEMINI_MODEL` (required when `MODEL=gemini`), `STEEL_API_KEY`,
+`DATABASE_URL` (Prisma Postgres pooled string), `DB_POOL_MAX` (optional), `BETTER_AUTH_SECRET`, `BETTER_AUTH_URL`, `BETTER_AUTH_API_KEY` (optional, infra dashboard), `MAILEROO_API_KEY`, `MAILEROO_FROM`, `MODAL_LLM_URL` (required), `MODAL_LLM_TIMEOUT_MS`, `MODAL_LLM_JSON_MODE`, `MODAL_TOKEN_ID`, `MODAL_TOKEN_SECRET`, `STEEL_API_KEY`,
 `DISCORD_TOKEN`, `DISCORD_APP_ID`, `DISCORD_APP_PUBLIC_KEY`, optional `DISCORD_GUILD_ID` (bearer API key only), optional `AGENT_API_KEY`, optional `CONNECTOR_REQUEST_EMAIL` (where Trial "request a connector" emails go; unset = built-in inbox), optional `COMPOSIO_API_KEY` (turns on connected apps; unset = the feature is invisible) + `COMPOSIO_TOOLKITS` (Trial scope: unset or `*` = curated 25 connectors; a comma list can narrow but not expand access) + `COMPOSIO_FREE_TOOLKITS` (Free scope: comma slugs, default gmail,googlecalendar,googledrive,notion; `""` = no free access), `EXA_API_KEY` (Trial/operator web search) + `PARALLEL_API_KEY` (Free web search; each plan uses the other key when its own is unset), `PORT`, `NODE_ENV`.
 
 Deploy: `render.yaml` (Render web service, `npm ci` / `npm start`; health check is `/healthz`, which does

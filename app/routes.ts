@@ -56,6 +56,8 @@ export const routes = route({
   welcomeView: get("/welcome"),
   welcomeAction: post("/welcome"),
   welcomeLink: post("/welcome/link"),
+  provisionView: get("/provision"),
+  provisionDone: post("/provision/done"),
   settingsView: get("/settings"),
   settingsExport: get("/settings/export"),
   settingsUnlink: post("/settings/unlink"),

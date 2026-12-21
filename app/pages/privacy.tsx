@@ -93,9 +93,8 @@ export function PrivacyPage() {
         <ul>
           <li>
             <b>Agent model.</b> Your goal, plan and working conversation, including relevant tool outputs, are sent to
-            the AI model service that powers the agent — which may be a third-party provider such as Google Gemini —
-            so it can choose each step and review its answer. The operator of this deployment chooses and configures
-            that service.
+            the self-hosted AI model service that powers the agent, operated by the deployment owner, so it can choose
+            each step and review its answer.
           </li>
           <li>
             <b>Discord.</b> The agent carries out actions on the server you linked through Discord's API. We store the server's ID and name with your account until you disconnect it, and short-lived link codes for up to 10 minutes.

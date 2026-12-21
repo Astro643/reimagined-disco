@@ -23,6 +23,7 @@ import { discordConfigured, inviteUrl } from "../lib/discord.ts"
 import { composioEnabled, composioScope } from "../lib/composio-config.ts"
 import { SettingsPage, meta as settingsMeta } from "../pages/settings.tsx"
 import { WelcomePage, meta as welcomeMeta } from "../pages/welcome.tsx"
+import { ProvisionPage, meta as provisionMeta } from "../pages/provision.tsx"
 import { mailConfigured, recentMailFailure } from "../lib/mail.ts"
 import { auth, sendVerificationForUser } from "../lib/auth.ts"
 import { canClaimTrial, effectivePlan, planKind } from "../lib/tier.ts"
@@ -48,6 +49,7 @@ import { ForgotForm, LoginForm, PlanForm, ResetPasswordForm, SignupForm, parseSa
 import { StatusCard } from "../ui/status-card.tsx"
 import { clientIp, safeNextPath, windowLimiter } from "../lib/net.ts"
 import { guestKey, guestVerdict, readGuestCookie } from "../lib/guest.ts"
+import { kvGet, kvSet } from "../lib/store.ts"
 import * as serverActions from "./server.tsx"
 
 interface SessionUser {
@@ -689,6 +691,20 @@ export default createController(routes, {
       if (user instanceof Response) return user
       // "Finish setup" and "Skip for now" both mean the guide has been seen; it stays reachable from the Console.
       await markOnboarded(user.id).catch((error) => console.error("onboarding flag failed:", error))
+      return redirect("/provision", 303)
+    },
+    async provisionView(context) {
+      const user = await accountUser(context.request, "/provision")
+      if (user instanceof Response) return user
+      if (!(await isOnboarded(user.id))) return redirect("/welcome", 303)
+      // Once provisioning has finished the screen is done for good — refreshes and old links go to the Console.
+      if (await kvGet(`provisioned:${user.id}`)) return redirect(CONSOLE_PATH, 303)
+      return context.render(<Document meta={provisionMeta}><ProvisionPage email={user.email ?? ""} /></Document>)
+    },
+    async provisionDone(context) {
+      const user = await accountUser(context.request, "/provision")
+      if (user instanceof Response) return user
+      await kvSet(`provisioned:${user.id}`, true).catch((error) => console.error("provision flag failed:", error))
       return redirect(CONSOLE_PATH, 303)
     },
     async welcomeLink(context) {
@@ -887,6 +903,8 @@ export default createController(routes, {
         if (path !== CONSOLE_PATH) return redirect(path, 303)
         // First time here: the walkthrough comes before the Console. Finishing or skipping it ends the redirect.
         if (!(await isOnboarded(user.id))) return redirect("/welcome", 303)
+        // Workspace provisioning (model download etc.) runs once between the walkthrough and the Console.
+        if (!(await kvGet(`provisioned:${user.id}`))) return redirect("/provision", 303)
       }
       // The Console opens on this page at once, so it is told who is looking and the first paint is already right.
       const viewer = user

@@ -17,6 +17,27 @@ export function AnnouncementsPage() {
 
       <div class="prose">
         <h2>
+          Back to self-hosted — and better than ever <span class="ann-tag">Live</span>
+        </h2>
+        <p class="updated">December 2026</p>
+        <p>
+          Controller's agent model is self-hosted once again. After a period of routing some requests through a
+          third-party provider, we've brought inference back in-house — and the timing couldn't be better. The new
+          self-hosted model is a purpose-built agentic model, fine-tuned on real Controller run trajectories, and it
+          now handles planning, tool use, and final answers entirely on our own infrastructure.
+        </p>
+        <p>
+          The result is a step up in quality across the board: more reliable tool calls, better multi-step planning,
+          and noticeably stronger performance on complex tasks — all without your prompts ever leaving our own
+          endpoints. Every run now goes through a single, consistent model that we've tuned specifically for the way
+          Controller works, which means fewer surprises and more predictable results.
+        </p>
+        <p>
+          Nothing changes for you — same Console, same plans, same tools. The difference is under the hood: your data
+          stays entirely on infrastructure we control, and the agent answering you is one we've shaped end to end.
+        </p>
+
+        <h2>
           Introducing Computer and compute credits <span class="ann-tag">Live</span>
         </h2>
         <p class="updated">December 2026</p>
@@ -34,13 +55,14 @@ export function AnnouncementsPage() {
         </p>
 
         <h2>
-          A third-party AI provider now powers part of Controller <span class="ann-tag">Live</span>
+          A third-party AI provider powered part of Controller <span class="ann-tag ann-tag-old">Earlier</span>
         </h2>
         <p class="updated">December 2026</p>
         <p>
-          Controller's own model has reached what a small self-hosted model can reliably do, so some agent requests are
-          now processed by a third-party AI provider. Exactly what is sent, and to whom, is documented in the{" "}
-          <a href="/privacy">Privacy Policy</a> under "Agent model".
+          For a period, Controller routed some agent requests through Google Gemini after our self-hosted model
+          reached the limits of what a small model could reliably do. That experiment has ended — inference is fully
+          self-hosted again, as announced above. Exactly what was sent during that period, and to whom, remains
+          documented in the <a href="/privacy">Privacy Policy</a> under "Agent model".
         </p>
 
         <h2>
