@@ -113,6 +113,26 @@ function authRedirect(path: string, headers?: Headers) {
   return res
 }
 
+// Device marker for workspace provisioning: set when /provision/done finishes, so a browser that
+// already downloaded the on-device models goes straight to the Console while a new device (no
+// cookie) sees the provisioning screen again. The goal_kv flag stays as the "has ever provisioned"
+// record that picks "setting up" vs "recovering" wording — it is per account, the cookie per device.
+const PV_COOKIE = "ctl_pv"
+const PV_COOKIE_MAX_AGE = 60 * 60 * 24 * 365
+
+function requestSecure(request: Request): boolean {
+  return new URL(request.url).protocol === "https:" || request.headers.get("x-forwarded-proto") === "https"
+}
+
+function pvCookie(secure: boolean): string {
+  return `${PV_COOKIE}=1; Path=/; Max-Age=${PV_COOKIE_MAX_AGE}; HttpOnly; SameSite=Lax${secure ? "; Secure" : ""}`
+}
+
+function hasPvCookie(request: Request): boolean {
+  const header = request.headers.get("cookie")
+  return Boolean(header && header.split(";").some((part) => part.trim() === `${PV_COOKIE}=1`))
+}
+
 function authError(error: unknown, fallback: string) {
   const body = (error as { body?: { message?: string } })?.body
   return body?.message || fallback
@@ -697,15 +717,22 @@ export default createController(routes, {
       const user = await accountUser(context.request, "/provision")
       if (user instanceof Response) return user
       if (!(await isOnboarded(user.id))) return redirect("/welcome", 303)
-      // Once provisioning has finished the screen is done for good — refreshes and old links go to the Console.
-      if (await kvGet(`provisioned:${user.id}`)) return redirect(CONSOLE_PATH, 303)
-      return context.render(<Document meta={provisionMeta}><ProvisionPage email={user.email ?? ""} /></Document>)
+      // This device already provisioned: nothing to download, straight to the Console.
+      if (hasPvCookie(context.request)) return redirect(CONSOLE_PATH, 303)
+      // The account-level flag only picks the wording: brand-new accounts see "setting up",
+      // returning ones on a new device see "recovering".
+      const returning = Boolean(await kvGet(`provisioned:${user.id}`).catch(() => null))
+      return context.render(
+        <Document meta={provisionMeta}><ProvisionPage email={user.email ?? ""} returning={returning} /></Document>,
+      )
     },
     async provisionDone(context) {
       const user = await accountUser(context.request, "/provision")
       if (user instanceof Response) return user
       await kvSet(`provisioned:${user.id}`, true).catch((error) => console.error("provision flag failed:", error))
-      return redirect(CONSOLE_PATH, 303)
+      const res = redirect(CONSOLE_PATH, 303)
+      res.headers.append("Set-Cookie", pvCookie(requestSecure(context.request)))
+      return res
     },
     async welcomeLink(context) {
       const user = await accountUser(context.request, "/welcome")
@@ -903,8 +930,10 @@ export default createController(routes, {
         if (path !== CONSOLE_PATH) return redirect(path, 303)
         // First time here: the walkthrough comes before the Console. Finishing or skipping it ends the redirect.
         if (!(await isOnboarded(user.id))) return redirect("/welcome", 303)
-        // Workspace provisioning (model download etc.) runs once between the walkthrough and the Console.
-        if (!(await kvGet(`provisioned:${user.id}`))) return redirect("/provision", 303)
+        // Workspace provisioning (model download etc.) runs once per device, between the
+        // walkthrough and the Console. The cookie — not the account flag — is the device check,
+        // so signing in on a new device runs it again.
+        if (!hasPvCookie(context.request)) return redirect("/provision", 303)
       }
       // The Console opens on this page at once, so it is told who is looking and the first paint is already right.
       const viewer = user

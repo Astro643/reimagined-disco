@@ -29,13 +29,22 @@ interface Stage {
   hint: string
 }
 
-const STAGES: Stage[] = [
-  {
-    at: 0,
+// The first stage differs for a new account ("setting up") vs a returning one on a new
+// device ("recovering") — the page marks which via data-provision-mode.
+const OPENING = {
+  setup: {
     title: "Getting your workspace ready",
     text: "Setting things up — this only happens once.",
-    hint: "",
+    count: "Setting up",
   },
+  recover: {
+    title: "Welcome back",
+    text: "Recovering your workspace — everything is saved, we're just getting this device ready.",
+    count: "Recovering",
+  },
+} as const
+
+const LATER_STAGES: Stage[] = [
   {
     at: 50,
     title: "Hang on tight",
@@ -66,6 +75,9 @@ export const Provision = clientEntry(import.meta.url, function Provision(handle:
     const form = document.getElementById("provision-done") as HTMLFormElement | null
     const stepItems = Array.from(root.querySelectorAll<HTMLElement>("[data-pv-step]"))
 
+    const opening = OPENING[root.dataset.provisionMode === "recover" ? "recover" : "setup"]
+    const stages: Stage[] = [{ at: 0, title: opening.title, text: opening.text, hint: "" }, ...LATER_STAGES]
+
     let progress = 0
     let stage = -1
     let finished = false
@@ -74,7 +86,7 @@ export const Provision = clientEntry(import.meta.url, function Provision(handle:
 
     const stageIndex = () => {
       let index = 0
-      for (let i = 0; i < STAGES.length; i++) if (progress >= STAGES[i].at) index = i
+      for (let i = 0; i < stages.length; i++) if (progress >= stages[i].at) index = i
       return index
     }
 
@@ -91,12 +103,12 @@ export const Provision = clientEntry(import.meta.url, function Provision(handle:
     const render = () => {
       const pct = Math.min(100, Math.round(progress))
       if (bar) bar.style.width = `${pct}%`
-      if (count) count.textContent = finished ? "Ready" : "Setting up"
+      if (count) count.textContent = finished ? "Ready" : opening.count
 
       const index = stageIndex()
       if (index !== stage) {
         stage = index
-        const s = STAGES[index]
+        const s = stages[index]
         if (title) title.textContent = s.title
         if (text) text.textContent = s.text
         if (hint) {

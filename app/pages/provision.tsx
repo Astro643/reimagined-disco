@@ -11,6 +11,8 @@ export const meta: PageMeta = {
 
 export interface ProvisionPageProps {
   email: string
+  /** True when the account provisioned before — a new device recovers instead of setting up. */
+  returning: boolean
 }
 
 export function ProvisionPage(handle: Handle<ProvisionPageProps>) {
@@ -18,28 +20,38 @@ export function ProvisionPage(handle: Handle<ProvisionPageProps>) {
     const p = handle.props
     return (
       <>
-        <main class="ob" data-ready="" data-provision-root="" data-provision-user={p.email}>
+        <main
+          class="ob"
+          data-ready=""
+          data-provision-root=""
+          data-provision-user={p.email}
+          data-provision-mode={p.returning ? "recover" : "setup"}
+        >
           <h1 class="sr-only">{"Getting your workspace ready"}</h1>
 
           <div class="ob-frame ob-frame-solo">
             <div class="ob-box">
               <div class="ob-head">
                 <span class="ob-brand">{"Controller"}</span>
-                <span class="ob-count" data-pv="count">{"Setting up"}</span>
+                <span class="ob-count" data-pv="count">{p.returning ? "Recovering" : "Setting up"}</span>
               </div>
               <div class="ob-bar"><i data-pv="bar" /></div>
               <ol class="ob-steps">
                 {[
                   ["workspace", "Workspace"],
-                  ["model", "Agent model"],
+                  ["model", "Agent"],
                   ["ready", "Ready"],
                 ].map(([id, name]) => (
                   <li key={id} data-pv-step={id}>{name}</li>
                 ))}
               </ol>
-              <h2 class="ob-title" data-pv="title" tabindex={-1}>{"Getting your workspace ready"}</h2>
+              <h2 class="ob-title" data-pv="title" tabindex={-1}>
+                {p.returning ? "Welcome back" : "Getting your workspace ready"}
+              </h2>
               <p class="ob-text" data-pv="text">
-                {"Setting things up — this only happens once."}
+                {p.returning
+                  ? "Recovering your workspace — everything is saved, we're just getting this device ready."
+                  : "Setting things up — this only happens once."}
               </p>
               <p class="ob-hint" data-pv="hint" aria-live="polite" />
               <div class="ob-foot">
