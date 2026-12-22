@@ -8,6 +8,7 @@
 // null so the caller can fall back to the normal cloud preview/execute path.
 
 import { ensureLfm3, stripThinking } from "./lfm3.ts"
+import { requestLiteCoder } from "./litecoder.ts"
 
 // app/lib/agent.ts can't be imported here — it pulls server-only modules (credits, the Modal
 // client) into the browser bundle. This is the same turn contract, parsed locally and kept
@@ -185,8 +186,12 @@ export async function deviceAgentRun(
       transcript.push(`turn ${turn + 1}: invalid turn shape`)
       continue
     }
-    // Subagent delegation isn't wired for device runs — hand the task to the cloud runner.
-    if (turnResult.type === "delegate") return fail()
+    // Subagent delegation isn't wired for device runs — the task wants more than LFM3 can
+    // drive, so flag it for the LiteCoder escalation download, then hand off to the cloud.
+    if (turnResult.type === "delegate") {
+      requestLiteCoder("delegate", prompt)
+      return fail()
+    }
 
     if (turnResult.type === "final") {
       const done = await post("/api/controller/device/done", { run_id: runId, answer: turnResult.answer }, signal).catch(() => null)
@@ -208,5 +213,7 @@ export async function deviceAgentRun(
     }
     if (escalate) return fail()
   }
+  // Ran out of turns — the task exceeded what LFM3 can finish on-device.
+  requestLiteCoder("step_limit", prompt)
   return fail()
 }
