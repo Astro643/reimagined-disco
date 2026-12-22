@@ -16,7 +16,9 @@ import { LFM3_MODEL, ondeviceModelCached } from "./ondevice.ts"
 
 type LfmEngine = Awaited<ReturnType<typeof Engine.create>>
 
-const WASM_PATH = "/litert-wasm/"
+// WASM binaries come from jsDelivr — the package's own DEFAULT_WASM_PATH.
+// Self-hosting 25-38MB .wasm files 502s on Render's proxy.
+const WASM_PATH = "https://cdn.jsdelivr.net/npm/@litert-lm/core@0.21.0/wasm"
 // The GPU build's KV cache is 2,048 tokens; don't ask for more context than it has.
 const MAX_TOKENS = 2048
 
