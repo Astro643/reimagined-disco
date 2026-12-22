@@ -131,6 +131,7 @@ export async function deviceAgentRun(
   }
   const { signal, onRun } = opts
 
+  console.warn("[device-agent] creating device run...")
   const created = await post<DeviceRun>("/api/controller/device/run", { prompt }, signal)
     .catch((e) => {
       console.warn("[device-agent] /device/run request failed:", e)
@@ -159,6 +160,7 @@ export async function deviceAgentRun(
     return fail()
   }
 
+  console.warn("[device-agent] run created:", runId)
   const transcript: string[] = []
 
   for (let turn = 0; turn < MAX_AGENT_TURNS; turn++) {
@@ -172,7 +174,11 @@ export async function deviceAgentRun(
     })
     let replyText = ""
     try {
+      console.warn(`[device-agent] turn ${turn + 1}: generating...`)
+      const t0 = performance.now()
       const response = await conversation.sendMessage(state)
+      console.warn(`[device-agent] turn ${turn + 1} generated in ` +
+        `${((performance.now() - t0) / 1000).toFixed(1)}s`)
       const content = response.content
       replyText = stripThinking(
         typeof content === "string"

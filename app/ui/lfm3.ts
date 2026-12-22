@@ -46,6 +46,7 @@ export function ensureLfm3(): Promise<LfmEngine | null> {
     return Promise.resolve(null)
   }
   enginePromise ??= (async () => {
+    console.warn("[lfm3] model cached — creating engine (first load is slow)...")
     if (!(await deviceModelCached())) {
       console.warn("[lfm3] LFM3 bundle not found in LiteRT model cache — " +
         "on-device disabled (run /provision download first)")
@@ -56,10 +57,14 @@ export function ensureLfm3(): Promise<LfmEngine | null> {
     try {
       // audioBackend enables `audio` message parts for dictation; text turns are unaffected.
       return await Engine.create({ ...base, audioBackend: Backend.GPU })
-    } catch {
+    } catch (gpuErr) {
+      console.warn("[lfm3] GPU engine failed, retrying CPU:", gpuErr)
       return await Engine.create({ ...base, audioBackend: Backend.CPU })
     }
-  })().catch((error) => {
+  })().then((engine) => {
+    console.warn(engine ? "[lfm3] engine ready" : "[lfm3] engine unavailable")
+    return engine
+  }).catch((error) => {
     console.warn("[lfm3] engine failed:", error)
     enginePromise = null
     return null
@@ -91,9 +96,12 @@ export async function deviceChat(
         role: m.role === "assistant" ? "assistant" : "user",
         content: m.text,
       }))
-      return engine.createConversation({
+      console.warn("[lfm3] creating conversation...")
+      const conv = await engine.createConversation({
         preface: { messages: [{ role: "system", content: SYSTEM_PROMPT }, ...messages] },
       })
+      console.warn("[lfm3] conversation ready")
+      return conv
     })().catch((error) => {
       console.warn("[lfm3] conversation failed:", error)
       conversations.delete(key)
@@ -105,7 +113,10 @@ export async function deviceChat(
   if (!conversation) return null
 
   try {
+    console.warn("[lfm3] generating...")
+    const t0 = performance.now()
     const response = await conversation.sendMessage(text)
+    console.warn(`[lfm3] generated in ${((performance.now() - t0) / 1000).toFixed(1)}s`)
     const content = response.content
     const raw = typeof content === "string"
       ? content
