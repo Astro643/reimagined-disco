@@ -1,5 +1,7 @@
 // Small helpers shared by the client components (the Console overlay).
 
+import { navigate } from "remix/component"
+
 export interface ApiResult<T> {
   ok: boolean
   status: number
@@ -42,7 +44,7 @@ export async function api<T = Record<string, never>>(path: string, options: ApiO
   // An unverified account belongs on /verify, which keeps polling and lets them in the moment
   // the emailed link is clicked — in any browser, not just this one.
   if (res.status === 403 && (data as { code?: unknown }).code === "EMAIL_UNVERIFIED") {
-    window.location.assign("/verify")
+    void navigate("/verify").catch(() => window.location.assign("/verify"))
   }
   return { ok: res.ok, status: res.status, data }
 }

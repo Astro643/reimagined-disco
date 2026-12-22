@@ -1,4 +1,4 @@
-import { clientEntry, on, ref } from "remix/component"
+import { clientEntry, navigate, on, ref } from "remix/component"
 import type { Handle } from "remix/component"
 
 import { api, reason, store } from "./client.ts"
@@ -528,7 +528,7 @@ export const Console = clientEntry(import.meta.url, function Console(handle: Han
             if (v.ok) {
               const status = (await v.json()) as { verified?: unknown }
               if (status.verified === false) {
-                window.location.assign("/verify")
+                void navigate("/verify").catch(() => window.location.assign("/verify"))
                 return
               }
             }

@@ -1,6 +1,6 @@
 # Controller — unified Remix app
 
-Single Remix 3.4.0 app: marketing site + Console (Search, Computer, Automations, Artifacts, Connectors, Sessions, Usage) + agent backend
+Single Remix 3.5.0 app: marketing site + Console (Search, Computer, Automations, Artifacts, Connectors, Sessions, Usage) + agent backend
 (native Remix Request/Response routes under `app/actions/`).
 
 ## Commands

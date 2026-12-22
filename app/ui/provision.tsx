@@ -1,4 +1,4 @@
-import { clientEntry } from "remix/component"
+import { clientEntry, ref } from "remix/component"
 import type { Handle } from "remix/component"
 
 import { prefetchLfm3 } from "./ondevice.ts"
@@ -31,7 +31,7 @@ interface Stage {
 }
 
 // The first stage differs for a new account ("setting up") vs a returning one on a new
-// device ("recovering") — the page marks which via data-provision-mode.
+// device ("recovering") — the page marks which via the returning prop.
 const OPENING = {
   setup: {
     title: "Getting your workspace ready",
@@ -68,87 +68,53 @@ const RETRY_OPENING = {
   count: "Retrying",
 }
 
-export const Provision = clientEntry(import.meta.url, function Provision(handle: Handle) {
+export interface ProvisionProps {
+  email: string
+  /** True when the account provisioned before — a new device recovers instead of setting up. */
+  returning: boolean
+}
+
+export const Provision = clientEntry(import.meta.url, function Provision(handle: Handle<ProvisionProps>) {
+  const mode = handle.props.returning ? "recover" : "setup"
+  const stages: Stage[] = [{ at: 0, hint: "", ...OPENING[mode] }, ...LATER_STAGES]
+
+  // Render state. Everything here is SSR-safe; browser-only reads happen in the queued task.
+  let progress = 0
+  let target = 2 // small head start so the bar moves before the first byte lands
+  let finished = false
+  let factIndex = 0
+  let lastFactAt = 0
+  let opening: { title: string; text: string; count: string } = OPENING[mode]
+  let form: HTMLFormElement | null = null
+
+  const stageIndex = () => {
+    let index = 0
+    for (let i = 0; i < stages.length; i++) if (progress >= stages[i].at) index = i
+    return index
+  }
+
+  const stepState = (stepId: string, currentStage: number) => {
+    const stepAt = STEP_ORDER.indexOf(stepId as (typeof STEP_ORDER)[number])
+    // workspace is current during stage 0, model during stage 1, ready during stage 2+
+    const currentStep = currentStage === 0 ? 0 : currentStage === 1 ? 1 : 2
+    if (stepAt < currentStep || finished) return "past"
+    if (stepAt === currentStep) return "current"
+    return "todo"
+  }
+
   handle.queueTask(() => {
-    if (handle.signal.aborted) return
-    const root = document.querySelector<HTMLElement>("[data-provision-root]")
-    if (!root) return
-
-    const part = <T extends HTMLElement = HTMLElement>(selector: string) =>
-      root.querySelector<T>(`[data-pv="${selector}"]`)
-    const bar = part("bar")
-    const title = part("title")
-    const text = part("text")
-    const hint = part("hint")
-    const count = part("count")
-    const form = document.getElementById("provision-done") as HTMLFormElement | null
-    const stepItems = Array.from(root.querySelectorAll<HTMLElement>("[data-pv-step]"))
-
-    const mode = root.dataset.provisionMode === "recover" ? "recover" : "setup"
-    let opening: { title: string; text: string; count: string } = OPENING[mode]
-    try {
-      if (localStorage.getItem(MODEL_FAILED_KEY) === "1") opening = RETRY_OPENING
-    } catch {}
-    const stages: Stage[] = [{ at: 0, title: opening.title, text: opening.text, hint: "" }, ...LATER_STAGES]
-
-    let progress = 0
-    let target = 2 // small head start so the bar moves before the first byte lands
-    let stage = -1
-    let finished = false
-    let factIndex = Math.floor(Math.random() * FACTS.length)
-    let lastFactAt = 0
-    const startedAt = Date.now()
     const MIN_MS = 4000 // never flash by — a cached model still gets a beat of feedback
-
-    const stageIndex = () => {
-      let index = 0
-      for (let i = 0; i < stages.length; i++) if (progress >= stages[i].at) index = i
-      return index
+    const startedAt = Date.now()
+    let retried = false
+    try {
+      retried = localStorage.getItem(MODEL_FAILED_KEY) === "1"
+    } catch {}
+    if (retried) {
+      opening = RETRY_OPENING
+      handle.update()
     }
-
-    const stepState = (stepId: string) => {
-      const stepAt = STEP_ORDER.indexOf(stepId as (typeof STEP_ORDER)[number])
-      const currentStage = stageIndex()
-      // workspace is current during stage 0, model during stage 1, ready during stage 2+
-      const currentStep = currentStage === 0 ? 0 : currentStage === 1 ? 1 : 2
-      if (stepAt < currentStep || finished) return "past"
-      if (stepAt === currentStep) return "current"
-      return "todo"
-    }
-
-    const render = () => {
-      const pct = Math.min(100, Math.round(progress))
-      if (bar) bar.style.width = `${pct}%`
-      if (count) count.textContent = finished ? "Ready" : opening.count
-
-      const index = stageIndex()
-      if (index !== stage) {
-        stage = index
-        const s = stages[index]
-        if (title) title.textContent = s.title
-        if (text) text.textContent = s.text
-        if (hint) {
-          hint.textContent = s.hint
-          hint.style.display = s.hint ? "" : "none"
-        }
-      }
-
-      for (const item of stepItems) {
-        const id = item.dataset.pvStep ?? ""
-        item.dataset.state = stepState(id)
-      }
-
-      // During the model-download stage the hint slot rotates Controller facts.
-      if (hint && stage === 1 && !finished) {
-        const now = Date.now()
-        if (now - lastFactAt > 4500) {
-          lastFactAt = now
-          factIndex = (factIndex + 1) % FACTS.length
-        }
-        hint.textContent = FACTS[factIndex]
-        hint.style.display = ""
-      }
-    }
+    factIndex = Math.floor(Math.random() * FACTS.length)
+    lastFactAt = Date.now()
 
     // The real download sets the target; the bar eases toward it so it never jumps. The last
     // few percent are reserved for "ready" so finishing always shows the final stage.
@@ -174,19 +140,76 @@ export const Provision = clientEntry(import.meta.url, function Provision(handle:
         if (ready || (target >= 100 && progress >= 99.5)) {
           progress = 100
           finished = true
-          render()
+          handle.update()
           // Brief beat on "ready" before handing off to the Console.
           setTimeout(() => form?.requestSubmit(), 900)
           return
         }
+        // During the model-download stage the hint slot rotates Controller facts.
+        if (stageIndex() === 1 && Date.now() - lastFactAt > 4500) {
+          lastFactAt = Date.now()
+          factIndex = (factIndex + 1) % FACTS.length
+        }
       }
-      render()
+      handle.update()
       setTimeout(tick, 120)
     }
 
-    render()
     tick()
   })
 
-  return () => null
+  return () => {
+    const index = stageIndex()
+    const stage = stages[index]
+    // During the model-download stage the hint slot rotates Controller facts.
+    const hint = index === 1 && !finished ? FACTS[factIndex] : stage.hint
+    return (
+      <main
+        class="ob"
+        data-ready=""
+        data-provision-root=""
+        data-provision-user={handle.props.email}
+        data-provision-mode={mode}
+      >
+        <h1 class="sr-only">{"Getting your workspace ready"}</h1>
+
+        <div class="ob-frame ob-frame-solo">
+          <div class="ob-box">
+            <div class="ob-head">
+              <span class="ob-brand">{"Controller"}</span>
+              <span class="ob-count" data-pv="count">{finished ? "Ready" : opening.count}</span>
+            </div>
+            <div class="ob-bar"><i data-pv="bar" style={{ width: `${Math.min(100, Math.round(progress))}%` }} /></div>
+            <ol class="ob-steps">
+              {STEP_ORDER.map((id) => (
+                <li key={id} data-pv-step={id} data-state={stepState(id, index)}>{id === "workspace" ? "Workspace" : id === "model" ? "Agent" : "Ready"}</li>
+              ))}
+            </ol>
+            <h2 class="ob-title" data-pv="title" tabindex={-1}>
+              {stage.title}
+            </h2>
+            <p class="ob-text" data-pv="text">
+              {stage.text}
+            </p>
+            {hint ? <p class="ob-hint" data-pv="hint" aria-live="polite">{hint}</p> : null}
+            <div class="ob-foot">
+              <form
+                id="provision-done"
+                method="post"
+                action="/provision/done"
+                class="ob-foot-form"
+                mix={ref((node) => {
+                  form = node as HTMLFormElement
+                })}
+              >
+                <button class="ob-link ob-exit" type="submit" name="action" value="skip">
+                  {"Skip setup"}
+                </button>
+              </form>
+            </div>
+          </div>
+        </div>
+      </main>
+    )
+  }
 })
