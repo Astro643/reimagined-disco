@@ -128,6 +128,10 @@ function pvCookie(secure: boolean): string {
   return `${PV_COOKIE}=1; Path=/; Max-Age=${PV_COOKIE_MAX_AGE}; HttpOnly; SameSite=Lax${secure ? "; Secure" : ""}`
 }
 
+function clearPvCookie(secure: boolean): string {
+  return `${PV_COOKIE}=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax${secure ? "; Secure" : ""}`
+}
+
 function hasPvCookie(request: Request): boolean {
   const header = request.headers.get("cookie")
   return Boolean(header && header.split(";").some((part) => part.trim() === `${PV_COOKIE}=1`))
@@ -783,6 +787,16 @@ export default createController(routes, {
       if (user instanceof Response) return user
       await deleteDiscordConnection(user.id)
       return redirect("/settings?n=unlinked", 303)
+    },
+    // "Recover workspace" replays provisioning on this device: clearing the cookie sends the
+    // next visit through /provision, which re-downloads the on-device model and lands back on
+    // the Console, where sessions re-sync from the server as usual.
+    async settingsRecover(context) {
+      const user = await accountUser(context.request, "/settings")
+      if (user instanceof Response) return user
+      const res = redirect("/provision", 303)
+      res.headers.append("Set-Cookie", clearPvCookie(requestSecure(context.request)))
+      return res
     },
     // A plain link rather than a form post: the sign-in is on Composio's site, and the page's form-action policy
     // would not let a form's redirect leave this site. Because a link can be triggered from anywhere, the request

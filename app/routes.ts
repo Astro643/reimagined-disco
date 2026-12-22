@@ -65,6 +65,7 @@ export const routes = route({
   settingsView: get("/settings"),
   settingsExport: get("/settings/export"),
   settingsUnlink: post("/settings/unlink"),
+  settingsRecover: post("/settings/recover"),
   settingsAppConnect: get("/settings/apps/connect"),
   settingsAppDisconnect: post("/settings/apps/disconnect"),
   settingsDeleteRuns: post("/settings/delete-runs"),
