@@ -124,9 +124,17 @@ export const Console = clientEntry(import.meta.url, function Console(handle: Han
     input.style.height = "auto"
     input.style.height = Math.min(input.scrollHeight, 220) + "px"
   }
+  // refresh() re-renders the whole Console tree, and streams/polls can fire it many times a
+  // second. Coalesce to at most one render+layout pass per animation frame.
+  let refreshQueued = false
   const refresh = () => {
-    handle.update()
-    handle.queueTask(autosize)
+    if (refreshQueued) return
+    refreshQueued = true
+    requestAnimationFrame(() => {
+      refreshQueued = false
+      handle.update()
+      handle.queueTask(autosize)
+    })
   }
   const draft = () => chatDraft
   // The task input and the code input replace each other, so a saved reference can be a removed node.
@@ -142,12 +150,14 @@ export const Console = clientEntry(import.meta.url, function Console(handle: Han
     chatDraft = value
     if (input?.isConnected) input.value = value
   }
-  const save = () =>
+  const save = () => {
+    itemsDirty = false
     store.save(
       STORE_KEY,
       items.map(({ approval: _approval, approvalPending: _pending, live: _live, stepsDone: _done, ...item }) => item),
       MAX_ITEMS,
     )
+  }
   const saveChat = () => {
     // A guest who rejected cookies keeps nothing on this device.
     if (isGuest && consent !== "accepted") return
@@ -167,7 +177,10 @@ export const Console = clientEntry(import.meta.url, function Console(handle: Han
     }
     return chatId
   }
-  // Saves the conversation to the account. Saves are queued so an older one can never land after a newer one.
+  // Saves the conversation to the account. Local state updates immediately; the network post
+  // is debounced so a burst of messages doesn't upload the whole history once per message.
+  // Saves are queued so an older one can never land after a newer one.
+  let syncTimer: ReturnType<typeof setTimeout> | undefined
   const syncChat = () => {
     if (isGuest || !messages.length) return
     const id = ensureChatId()
@@ -178,18 +191,22 @@ export const Console = clientEntry(import.meta.url, function Console(handle: Han
       { id, prompt: snapshot[0]?.text.slice(0, 200) ?? "Conversation", title: known?.title, status: "completed", kind: "chat", ts: Date.now() },
       ...runSessions.filter((session) => session.id !== id),
     ]
-    chatSaves = chatSaves.then(async () => {
-      try {
-        const r = await api("/api/controller/chats/save", { method: "POST", body: { id, messages: snapshot }, signal: handle.signal })
-        if (!r.ok) return say(reason(r, "This session could not be saved to your account."), true)
-        if (chatId === id) {
-          chatSynced = true
-          rememberChat()
+    clearTimeout(syncTimer)
+    syncTimer = setTimeout(() => {
+      syncTimer = undefined
+      chatSaves = chatSaves.then(async () => {
+        try {
+          const r = await api("/api/controller/chats/save", { method: "POST", body: { id, messages: snapshot }, signal: handle.signal })
+          if (!r.ok) return say(reason(r, "This session could not be saved to your account."), true)
+          if (chatId === id) {
+            chatSynced = true
+            rememberChat()
+          }
+        } catch {
+          if (!handle.signal.aborted) say("This session could not be saved to your account.", true)
         }
-      } catch {
-        if (!handle.signal.aborted) say("This session could not be saved to your account.", true)
-      }
-    })
+      })
+    }, 1200)
   }
   // Shows a saved conversation. A run that started in it but has no answer yet is picked up again.
   const showChat = (id: string, saved: ChatMsg[]) => {
@@ -248,7 +265,10 @@ export const Console = clientEntry(import.meta.url, function Console(handle: Han
       void poll()
     }
   }
+  // Set by patch() so poll() only serializes items to localStorage when something changed.
+  let itemsDirty = false
   const patch = (id: string, change: Partial<OpItem>) => {
+    itemsDirty = true
     items = items.map((item) => (item.id === id ? { ...item, ...change } : item))
   }
   const networkError = () => {
@@ -936,6 +956,7 @@ export const Console = clientEntry(import.meta.url, function Console(handle: Han
     },
     saveChat,
     syncChat,
+    hasUnsavedItems: () => itemsDirty,
   })
   const { closeStream, watch, poll, streams, polledAt } = runs
 

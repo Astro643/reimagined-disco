@@ -34,6 +34,9 @@ export interface RunsDeps {
   setMessages: (messages: ChatMsg[]) => void
   saveChat: () => void
   syncChat: () => void
+  // True when patch() changed items since the last save — poll() skips serializing to
+  // localStorage on ticks where nothing actually changed.
+  hasUnsavedItems: () => boolean
 }
 
 export function createRuns(deps: RunsDeps) {
@@ -290,7 +293,7 @@ export function createRuns(deps: RunsDeps) {
       polling = false
     }
     if (due.length && !signal.aborted) {
-      save()
+      if (deps.hasUnsavedItems()) save()
       refresh()
     }
     announceFinished()
