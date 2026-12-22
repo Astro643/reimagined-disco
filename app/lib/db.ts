@@ -50,6 +50,8 @@ const DDL = [
     )
   `,
   `CREATE INDEX IF NOT EXISTS runs_user_status ON runs (user_id, status)`,
+  // The sidebar lists a person's newest runs first.
+  `CREATE INDEX IF NOT EXISTS runs_user_created ON runs (user_id, created_at DESC)`,
   // Saved Console conversations, one row each. The id is chosen by the browser, so it is only unique per person.
   `
     CREATE TABLE IF NOT EXISTS chat_sessions (
@@ -62,6 +64,7 @@ const DDL = [
       PRIMARY KEY (user_id, id)
     )
   `,
+  `CREATE INDEX IF NOT EXISTS chat_sessions_user_updated ON chat_sessions (user_id, updated_at DESC)`,
   // A name the person gave a session; the prompt is shown when there is none.
   `ALTER TABLE runs ADD COLUMN IF NOT EXISTS title text`,
   `    CREATE TABLE IF NOT EXISTS "user" (

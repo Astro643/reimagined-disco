@@ -52,9 +52,9 @@
 .cx-chev[data-open=false]{transform:rotate(-90deg)}
 .cx-empty-note{padding:4px 6.5px;color:var(--cx-faint);font-size:13px}
 .cx-sess{display:block;width:100%;padding:6.5px;border-radius:10px;font-size:13.5px;text-align:left;color:var(--cx-ink);white-space:nowrap;overflow:hidden;
-  -webkit-mask-image:linear-gradient(90deg,#000 82%,transparent);mask-image:linear-gradient(90deg,#000 82%,transparent)}
+  text-overflow:ellipsis}
 .cx-sess:hover,.cx-sess.selected{background:var(--cx-hover)}
-.cx-sess:disabled{opacity:.55}
+.cx-sess:disabled{cursor:default}
 .cx-sess-more{display:block;padding:6.5px;color:var(--cx-muted);font-size:13.5px}
 .cx-sess-more:hover{color:var(--cx-ink)}
 .cx-side-note{padding:4px 6.5px;font-size:12px;color:var(--cx-faint)}
@@ -625,9 +625,49 @@ button.cx-art{width:100%;font:inherit;text-align:left;cursor:pointer;color:inher
   .cx :where(button,a){transition:background-color .1s,border-color .1s,color .1s,opacity .1s,transform .1s var(--cx-ease)}
   .cx :where(button:not(:disabled)):active{transform:scale(.96)}
   .cx :where(.cx-pop,.cx-menu,.cx-dialog){animation:cx-pop .14s var(--cx-ease)}
-  .cx :where(.cx-hero,.cx-thread){animation:cx-fade .14s ease-out}
-  .cx .cp-msg{animation:cx-pop .16s var(--cx-ease) backwards}
 }
 @keyframes cx-fade{from{opacity:0}}
 @keyframes cx-pop{from{opacity:0;transform:translateY(4px) scale(.98)}}
 @media (max-width:900px){.cx input,.cx textarea,.cx select,.cx .cx-ta{font-size:16px}}
+
+/* ---------- Minimal look: fewer boxes, borders and ornaments ---------- */
+.cx .cx-hero .cx-mark,.cx .cx-mode-hint{display:none}
+.cx .cx-tray{background:none;padding:0}
+.cx .cx-box{box-shadow:none;border:1px solid var(--cx-line);border-radius:16px}
+.cx .cx-box:focus-within{border-color:var(--cx-faint)}
+.cx .cx-chip{border-color:transparent;background:none;box-shadow:none;color:var(--cx-muted)}
+.cx .cx-chip:hover{background:var(--cx-hover);color:var(--cx-ink)}
+.cx .cx-setup{border:0;background:none;border-radius:0}
+.cx .cx-setup-head{padding:8px 16px;font-size:12px;color:var(--cx-muted)}
+.cx .cx-ring{display:none}
+.cx .cx-setup ul{background:none;border:0}
+.cx .cx-setup li+li{border:0}
+.cx .cx-setup li button{padding:8px 0;font-size:14px}
+.cx .cp-connect:not(:has(input,button,a)){display:none}
+.cx .cx-side{border-right-color:var(--cx-line2)}
+.cx .cx-top .cx-pill,.cx .cx-usage{border-color:transparent;background:none}
+
+/* Most minimal: a heading, the message box and the session list. */
+.cx .cx-hero .cx-chips,.cx .cx-hero .cx-chiprow,.cx .cx-hero .cx-setup,.cx .cx-nav-item svg{display:none}
+.cx .cx-h1{font-size:26px;font-weight:500;letter-spacing:-.02em}
+.cx .cx-composer{max-width:680px;margin-inline:auto;width:100%}
+.cx .cx-box{border-radius:22px;box-shadow:0 2px 16px rgba(19,52,59,.06)}
+.cx .cx-modes{background:none;border-color:transparent}
+.cx .cx-modes-thumb{background:var(--cx-hover);box-shadow:none}
+.cx .cx-sess-row .cx-sess{color:var(--cx-ink2)}
+
+/* Interaction polish */
+@media (prefers-reduced-motion:no-preference){
+  .cx .cx-sess,.cx .cx-nav-item,.cx .cx-box{transition:background-color .1s,color .1s,border-color .12s,box-shadow .12s}
+  .cx .cx-page{animation:cx-pop .14s var(--cx-ease) backwards}
+  .cx.side-open .cx-scrim{animation:cx-fade .14s ease-out}
+}
+.cx .cx-box:focus-within{box-shadow:0 4px 24px rgba(19,52,59,.1)}
+
+/* A dot marks a run that is working or waiting for approval. */
+.cx .cx-sess[data-status=processing]::before,.cx .cx-sess[data-status=awaiting_approval]::before{content:"";display:inline-block;width:6px;height:6px;margin-right:7px;border-radius:50%;vertical-align:middle;background:var(--cx-accent)}
+.cx .cx-sess[data-status=awaiting_approval]::before{background:#d98a1f}
+.cx .cp-msg.user{background:var(--cx-hover);border-radius:18px}
+@media (prefers-reduced-motion:no-preference){
+  .cx .cx-sess[data-status=processing]::before,.cx .cp-msg.typing{animation:cx-pulse 1.2s ease-in-out infinite}
+}

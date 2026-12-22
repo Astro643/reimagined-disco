@@ -81,7 +81,6 @@ export const Console = clientEntry(import.meta.url, function Console(handle: Han
   let artPreview: { name: string; href: string; text: string; loading: boolean } | null = null
   let sideCollapsed = false
   let sideOpenMobile = false
-  let sideSearch = false
   let sessionsExpanded = false
   let userName = boot?.name ?? ""
   let ideaSeed = 0
@@ -186,6 +185,7 @@ export const Console = clientEntry(import.meta.url, function Console(handle: Han
     const id = ensureChatId()
     const snapshot = messages
     saveChat()
+    chatCache.set(id, snapshot)
     const known = runSessions.find((session) => session.id === id)
     runSessions = [
       { id, prompt: snapshot[0]?.text.slice(0, 200) ?? "Conversation", title: known?.title, status: "completed", kind: "chat", ts: Date.now() },
@@ -871,7 +871,12 @@ export const Console = clientEntry(import.meta.url, function Console(handle: Han
     refresh()
   }
 
-  const sessionName = (session: RunSession) => session.title || session.prompt
+  // An untitled session is named after the first words of its prompt.
+  const sessionName = (session: RunSession) => {
+    if (session.title) return session.title
+    const line = session.prompt.trim().split("\n")[0].replace(/\s+/g, " ")
+    return line.length <= 32 ? line : line.slice(0, 32).replace(/\s+\S*$/, "") + "…"
+  }
 
   const startRename = (session: RunSession) => {
     sessionMenuId = ""
@@ -1023,8 +1028,24 @@ export const Console = clientEntry(import.meta.url, function Console(handle: Han
     if (attempt < 20 && !handle.signal.aborted) setTimeout(() => scrollToSession(id, attempt + 1), 50)
   }
 
+  const chatCache = new Map<string, NonNullable<Awaited<ReturnType<typeof fetchChat>>["data"]["messages"]>>()
   const openChatSession = async (session: RunSession) => {
     if (busy || chatBusy) return
+    const show = (saved: NonNullable<Awaited<ReturnType<typeof fetchChat>>["data"]["messages"]>) => {
+      selectedSessionId = ""
+      drawerOpen = false
+      sideOpenMobile = false
+      view = "home"
+      say("")
+      showChat(session.id, saved)
+      if (!isOpen) open()
+    }
+    const cached = chatCache.get(session.id)
+    if (cached) {
+      show(cached)
+      refresh()
+      scrollDown()
+    }
     chatBusy = true
     refresh()
     try {
@@ -1033,13 +1054,8 @@ export const Console = clientEntry(import.meta.url, function Console(handle: Han
       if (!r.ok || !r.data.messages) {
         say(reason(r, "Could not open that session."), true)
       } else {
-        selectedSessionId = ""
-        drawerOpen = false
-        sideOpenMobile = false
-        view = "home"
-        say("")
-        showChat(session.id, r.data.messages)
-        if (!isOpen) open()
+        chatCache.set(session.id, r.data.messages)
+        show(r.data.messages)
       }
     } catch {
       networkError()
@@ -1050,6 +1066,14 @@ export const Console = clientEntry(import.meta.url, function Console(handle: Han
       scrollDown()
       void poll()
     }
+  }
+
+  const prefetchChat = async (session: RunSession) => {
+    if (session.kind !== "chat" || chatCache.has(session.id)) return
+    try {
+      const r = await fetchChat(session.id)
+      if (r.ok && r.data.messages && !chatCache.has(session.id)) chatCache.set(session.id, r.data.messages)
+    } catch {}
   }
 
   const openRunSession = (session: RunSession) => {
@@ -1095,7 +1119,6 @@ export const Console = clientEntry(import.meta.url, function Console(handle: Han
       consent = saved === "accepted" || saved === "rejected" ? saved : ""
     } catch {}
     try {
-      sideCollapsed = localStorage.getItem(SIDE_KEY) === "collapsed"
       const savedMode = localStorage.getItem(MODE_KEY)
       if (savedMode === "computer" || savedMode === "search") mode = savedMode
       computerHint = localStorage.getItem(MODE_HINT_KEY) !== "1"
@@ -1324,19 +1347,6 @@ export const Console = clientEntry(import.meta.url, function Console(handle: Han
     setDraft(text)
     refresh()
     focusInput()
-  }
-
-  const attentionItem = () => items.find((item) => item.status === "awaiting_approval")
-  const openAttention = () => {
-    const target = attentionItem()
-    view = "home"
-    popup = ""
-    sideOpenMobile = false
-    refresh()
-    if (target) {
-      selectedSessionId = target.id
-      setTimeout(() => scrollToSession(target.id), 40)
-    }
   }
 
   const initial = () => (userName.trim()[0] ?? "?").toUpperCase()
@@ -1984,7 +1994,6 @@ export const Console = clientEntry(import.meta.url, function Console(handle: Han
   }
 
   return () => {
-    const needsAttention = items.some((item) => item.status === "awaiting_approval")
     const trial = userPlan === "trial"
     const search = drawerSearch.trim().toLowerCase()
     const visibleSessions = runSessions.filter((session) => !search || sessionName(session).toLowerCase().includes(search))
@@ -2024,40 +2033,8 @@ export const Console = clientEntry(import.meta.url, function Console(handle: Han
               </svg>
               Controller
             </a>
-            {isGuest ? null : (
-              <>
-            <button class="cx-ib" type="button" aria-label={needsAttention ? "Approval needed. Open it." : "Notifications"} title={needsAttention ? "A run needs your approval" : "Nothing needs your attention"} mix={on("click", openAttention)}>
-              {ic(ICON.bell)}
-              {needsAttention ? <i class="cx-dot" /> : null}
-            </button>
-            <button class="cx-ib" type="button" aria-label="Search sessions" aria-pressed={sideSearch ? "true" : "false"} mix={on("click", () => { sideSearch = !sideSearch; if (!sideSearch) drawerSearch = ""; refresh() })}>
-              {ic(ICON.search)}
-            </button>
-              </>
-            )}
-            <button class="cx-ib cx-collapse" type="button" aria-label="Collapse sidebar" mix={on("click", toggleSide)}>
-              {ic(ICON.sidebar)}
-            </button>
           </div>
           <div class="cx-side-scroll">
-            {sideSearch ? (
-              <input
-                class="cx-search"
-                type="search"
-                placeholder="Search sessions"
-                aria-label="Search sessions"
-                value={drawerSearch}
-                mix={[
-                  on("input", (event) => {
-                    drawerSearch = event.currentTarget.value
-                    refresh()
-                  }),
-                  ref((node) => {
-                    setTimeout(() => node.focus(), 0)
-                  }),
-                ]}
-              />
-            ) : null}
             <nav class="cx-nav" aria-label="Primary">
               <button class="cx-nav-item" type="button" disabled={busy || chatBusy || uploading > 0} mix={on("click", startNewSession)}>
                 {ic(ICON.plus)}
@@ -2140,9 +2117,10 @@ export const Console = clientEntry(import.meta.url, function Console(handle: Han
                     class={(selectedSessionId || chatId) === session.id && view === "home" ? "cx-sess selected" : "cx-sess"}
                     type="button"
                     title={sessionName(session)}
+                    data-status={session.status}
                     disabled={busy || chatBusy}
                     aria-current={(selectedSessionId || chatId) === session.id ? "true" : undefined}
-                    mix={on("click", () => openRunSession(session))}
+                    mix={[on("click", () => openRunSession(session)), on("pointerenter", () => void prefetchChat(session))]}
                   >
                     {sessionName(session)}
                   </button>
