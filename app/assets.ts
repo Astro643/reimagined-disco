@@ -16,7 +16,7 @@ export const assets = createAssetServer({
     "app/lib/upload-limits.ts",
     "node_modules/remix/**",
   ],
-  allowPackages: ["@remix-run/component", "@remix-run/multiple-import-maps-polyfill"],
+  allowPackages: ["@remix-run/component", "@remix-run/multiple-import-maps-polyfill", "@litert-lm/core", "@litertjs/utils"],
   denyFiles: ["app/**/*.test.*"],
   sourceMaps: isDevelopment ? "external" : undefined,
   minify: !isDevelopment,

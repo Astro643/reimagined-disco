@@ -1,12 +1,13 @@
 import { clientEntry } from "remix/component"
 import type { Handle } from "remix/component"
 
-// First-run provisioning on /provision: fills the bar and swaps the staged messages as the
-// workspace comes up, then submits the done form which marks the account provisioned and opens
-// the Console. Progress is simulated for now — the on-device stack downloads in two parts:
-// the LFM3-1.7B base model lands here (a LiteRT build; the fine-tuned weights replace it later),
-// then the coding model — also a LiteRT build — trickles down in packs in the background until it's needed. When the
-// real downloads land, their byte counts feed the same stage thresholds below instead of the timer.
+import { prefetchLfm3 } from "./ondevice.ts"
+
+// First-run provisioning on /provision: downloads the on-device model for real (LiteRT-LM,
+// see ondevice.ts) while the bar fills and the staged messages rotate, then submits the done
+// form which marks the device provisioned and opens the Console. The download's byte progress
+// drives the bar; the coding model trickles down in packs afterwards, off this screen. A failed
+// or unsupported download never blocks anyone — the cloud model covers until on-device lands.
 
 const STEP_ORDER = ["workspace", "model", "ready"] as const
 
@@ -79,10 +80,13 @@ export const Provision = clientEntry(import.meta.url, function Provision(handle:
     const stages: Stage[] = [{ at: 0, title: opening.title, text: opening.text, hint: "" }, ...LATER_STAGES]
 
     let progress = 0
+    let target = 2 // small head start so the bar moves before the first byte lands
     let stage = -1
     let finished = false
     let factIndex = Math.floor(Math.random() * FACTS.length)
     let lastFactAt = 0
+    const startedAt = Date.now()
+    const MIN_MS = 4000 // never flash by — a cached model still gets a beat of feedback
 
     const stageIndex = () => {
       let index = 0
@@ -134,15 +138,24 @@ export const Provision = clientEntry(import.meta.url, function Provision(handle:
       }
     }
 
-    // Ease toward 100 with variable speed so it feels like real work, not a linear fake.
+    // The real download sets the target; the bar eases toward it so it never jumps. The last
+    // few percent are reserved for "ready" so finishing always shows the final stage.
+    void prefetchLfm3(
+      ({ loadedBytes, totalBytes }) => {
+        if (handle.signal.aborted) return
+        target = Math.min(96, 2 + (loadedBytes / totalBytes) * 94)
+      },
+      handle.signal,
+    ).then(() => {
+      target = 100
+    })
+
     const tick = () => {
       if (handle.signal.aborted) return
       if (!finished) {
-        const remaining = 100 - progress
-        // Slower near the stage boundaries, faster in the middle.
-        const speed = 0.25 + Math.random() * 0.9 + (remaining < 8 ? -0.15 : 0)
-        progress = Math.min(100, progress + speed * (0.6 + Math.random() * 0.8))
-        if (progress >= 100) {
+        progress += (target - progress) * 0.08
+        const ready = progress >= 99.5 && Date.now() - startedAt >= MIN_MS
+        if (ready || (target >= 100 && progress >= 99.5)) {
           progress = 100
           finished = true
           render()

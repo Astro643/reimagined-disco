@@ -292,6 +292,8 @@ not query the database because Prisma Postgres bills per query).
   The in-memory `SandboxGate` (`lib/sandbox-gate.ts`) remains for tests.
 
 ## Future work (noted, not built)
+- Split `app/ui/console.tsx` (~2k lines) into smaller modules — repo health, deliberately AFTER the
+  on-device model work lands so the Console isn't refactored mid-migration.
 - Sandbox tools possibly Trial-only (sandbox_exec/browse gated to full-access plans) — revisit
   if Free egress/exec abuse or cost becomes a problem; today Free gets exec with a 30s cap and
   registry-only egress.
