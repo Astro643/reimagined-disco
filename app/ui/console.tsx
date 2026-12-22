@@ -21,6 +21,8 @@ import {
 } from "./console/shared.ts"
 import { AUTO_IDEAS, ICON, ic } from "./console/icons.tsx"
 import { createRuns } from "./console/runs.ts"
+import { createDictation, speechSupported } from "./console/dictation.ts"
+import { createGuests } from "./console/guests.tsx"
 
 export type { ConsoleViewer } from "./console/shared.ts"
 
@@ -90,8 +92,6 @@ export const Console = clientEntry(import.meta.url, function Console(handle: Han
   let pluginScope: "discover" | "installed" = "discover"
   let pluginCat: "all" | "common" | "more" = "all"
   let pluginSearch = ""
-  let listening = false
-  let recognition: { stop: () => void } | undefined
   // The signed-in user's plan, captured from the session check when the Console opens. The local
   // template tier needs it for plan-aware replies; until it is known the server path answers instead.
   let userPlan: string | null = boot && !boot.guest ? (boot.plan ?? null) : null
@@ -937,6 +937,26 @@ export const Console = clientEntry(import.meta.url, function Console(handle: Han
   })
   const { approveOp, cancelOp, closeStream, watch, poll, streams, cancelling, polledAt } = runs
 
+  // Dictation and guest cards — small feature modules; state stays here via accessors.
+  const dictation = createDictation({ signal: handle.signal, getDraft: draft, setDraft, say, refresh })
+  const { toggleDictation } = dictation
+  const guests = createGuests({
+    getConsent: () => consent,
+    setConsent: (value) => {
+      consent = value
+    },
+    isGuest: () => isGuest,
+    guestOver: () => guestOver,
+    guestLeft: () => guestLeft,
+    loaded: () => loaded,
+    clearMessages: () => {
+      messages = []
+    },
+    refresh,
+    focusInput,
+  })
+  const { chooseConsent, consentCard, limitCard, guestBlock, guestConsent, guestNote } = guests
+
   const scrollToSession = (id: string, attempt = 0) => {
     const row = document.getElementById("run-session-" + id)
     if (row) {
@@ -1520,46 +1540,6 @@ export const Console = clientEntry(import.meta.url, function Console(handle: Han
     focusInput()
   }
 
-  const speechCtor = () => {
-    if (typeof window === "undefined") return undefined
-    const w = window as unknown as { SpeechRecognition?: new () => any; webkitSpeechRecognition?: new () => any }
-    return w.SpeechRecognition || w.webkitSpeechRecognition
-  }
-
-  const toggleDictation = () => {
-    const Ctor = speechCtor()
-    if (!Ctor) return
-    if (listening) {
-      recognition?.stop()
-      return
-    }
-    const r = new Ctor()
-    recognition = r
-    const base = draft().trim()
-    r.lang = navigator.language || "en-US"
-    r.interimResults = false
-    r.continuous = false
-    r.onresult = (event: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => {
-      const spoken = Array.from(event.results)
-        .map((result) => result[0]?.transcript ?? "")
-        .join(" ")
-        .trim()
-      if (spoken) setDraft(((base ? base + " " : "") + spoken).slice(0, 2000))
-    }
-    r.onerror = () => say("Voice input is not available right now.", true)
-    r.onend = () => {
-      listening = false
-      if (!handle.signal.aborted) refresh()
-    }
-    try {
-      r.start()
-      listening = true
-    } catch {
-      listening = false
-    }
-    refresh()
-  }
-
   const attentionItem = () => items.find((item) => item.status === "awaiting_approval")
   const openAttention = () => {
     const target = attentionItem()
@@ -1576,61 +1556,6 @@ export const Console = clientEntry(import.meta.url, function Console(handle: Han
   const initial = () => (userName.trim()[0] ?? "?").toUpperCase()
 
   const pick = (pool: string[]) => [0, 1, 2].map((i) => pool[(ideaSeed * 3 + i) % pool.length]).filter((v, i, all) => all.indexOf(v) === i)
-
-  // ---- Guests -------------------------------------------------------------------------------------------------------
-  const chooseConsent = (choice: "accepted" | "rejected") => {
-    consent = choice
-    try {
-      localStorage.setItem(CONSENT_KEY, choice)
-      // Rejecting means nothing stays on this device, so drop any chat saved earlier.
-      if (choice === "rejected") localStorage.removeItem(CHAT_KEY)
-    } catch {}
-    if (choice === "rejected") {
-      messages = []
-    }
-    refresh()
-    setTimeout(focusInput, 30)
-  }
-  const consentCard = () => (
-    <section class="cx-guest-card" aria-labelledby="cx-consent-h">
-      <h2 id="cx-consent-h">Cookies, before you start</h2>
-      <p>
-        Essential storage keeps the site working. If you accept, we also set one small cookie (a random id, nothing about
-        you) so your {GUEST_FREE} free messages are counted for this browser, and your chat stays on this device. If you
-        reject, we set no cookie, keep nothing on your device, and count your messages by network address instead.
-      </p>
-      <p class="cx-guest-fine">
-        Details are in the <a href="/privacy#cookies" target="_blank" rel="noopener">cookie policy</a>.
-      </p>
-      <div class="cx-guest-actions">
-        <button class="cx-btn-dark" type="button" mix={on("click", () => chooseConsent("accepted"))}>Accept</button>
-        <button class="cx-btn-line" type="button" mix={on("click", () => chooseConsent("rejected"))}>Reject</button>
-      </div>
-    </section>
-  )
-  const limitCard = () => (
-    <section class="cx-guest-card" aria-labelledby="cx-limit-h">
-      <h2 id="cx-limit-h">You have used your {GUEST_FREE} free messages</h2>
-      <p>Create a free account to keep going. You also get runs, connectors, automations and a 30-day Trial with everything.</p>
-      <div class="cx-guest-actions">
-        <a class="cx-btn-dark" href="/signup">Create a free account</a>
-        <a class="cx-btn-line" href="/login">Log in</a>
-      </div>
-    </section>
-  )
-  // What a guest sees besides the message box: the cookie choice (until made) or, when the free messages are gone,
-  // the sign-up card in place of the message box.
-  const guestBlock = () => (isGuest && guestOver ? limitCard() : null)
-  const guestConsent = () => (isGuest && loaded && !consent && !guestOver ? consentCard() : null)
-  const guestNote = () =>
-    isGuest && consent && !guestOver ? (
-      <p class="cx-guest-note">
-        {guestLeft} of {GUEST_FREE} free messages left · <a href="/signup">Create a free account</a> ·{" "}
-        <button type="button" mix={on("click", () => { consent = ""; try { localStorage.removeItem(CONSENT_KEY) } catch {} refresh() })}>
-          Cookie choice
-        </button>
-      </p>
-    ) : null
 
   // Search / Computer pill in the bottom left of the message box. The white thumb slides to the chosen side.
   // Switching can rebuild the message box (each mode has its own layout), so the slide is started from here
@@ -1689,7 +1614,7 @@ export const Console = clientEntry(import.meta.url, function Console(handle: Han
           : o.auto
             ? "Or type what you want your automation to do"
             : "Ask or do anything…"
-    const mic = speechCtor() !== undefined
+    const mic = speechSupported()
     return (
       <div class="cx-composer">
         <div class="cx-tray">
@@ -1823,7 +1748,7 @@ export const Console = clientEntry(import.meta.url, function Console(handle: Han
               )}
               <div class="cx-tools-r">
                 {mic ? (
-                  <button class={listening ? "cx-mic on" : "cx-mic"} type="button" aria-label={listening ? "Stop voice input" : "Voice input"} aria-pressed={listening ? "true" : "false"} mix={on("click", toggleDictation)}>
+                  <button class={dictation.isListening() ? "cx-mic on" : "cx-mic"} type="button" aria-label={dictation.isListening() ? "Stop voice input" : "Voice input"} aria-pressed={dictation.isListening() ? "true" : "false"} mix={on("click", toggleDictation)}>
                     {ic(ICON.mic)}
                   </button>
                 ) : null}
