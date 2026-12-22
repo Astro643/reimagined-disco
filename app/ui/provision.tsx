@@ -60,6 +60,14 @@ const LATER_STAGES: Stage[] = [
   },
 ]
 
+// Set when a model download fails; the next provisioning run opens with a retry message.
+const MODEL_FAILED_KEY = "controller-model-failed"
+const RETRY_OPENING = {
+  title: "Trying to recover again",
+  text: "The last download didn't finish — picking up where it left off.",
+  count: "Retrying",
+}
+
 export const Provision = clientEntry(import.meta.url, function Provision(handle: Handle) {
   handle.queueTask(() => {
     if (handle.signal.aborted) return
@@ -76,7 +84,11 @@ export const Provision = clientEntry(import.meta.url, function Provision(handle:
     const form = document.getElementById("provision-done") as HTMLFormElement | null
     const stepItems = Array.from(root.querySelectorAll<HTMLElement>("[data-pv-step]"))
 
-    const opening = OPENING[root.dataset.provisionMode === "recover" ? "recover" : "setup"]
+    const mode = root.dataset.provisionMode === "recover" ? "recover" : "setup"
+    let opening: { title: string; text: string; count: string } = OPENING[mode]
+    try {
+      if (localStorage.getItem(MODEL_FAILED_KEY) === "1") opening = RETRY_OPENING
+    } catch {}
     const stages: Stage[] = [{ at: 0, title: opening.title, text: opening.text, hint: "" }, ...LATER_STAGES]
 
     let progress = 0
@@ -146,7 +158,11 @@ export const Provision = clientEntry(import.meta.url, function Provision(handle:
         target = Math.min(96, 2 + (loadedBytes / totalBytes) * 94)
       },
       handle.signal,
-    ).then(() => {
+    ).then((ok) => {
+      try {
+        if (ok) localStorage.removeItem(MODEL_FAILED_KEY)
+        else localStorage.setItem(MODEL_FAILED_KEY, "1")
+      } catch {}
       target = 100
     })
 

@@ -5,6 +5,7 @@ import { api, reason, store } from "./client.ts"
 import { chatReply } from "../lib/replies.ts"
 import { uploadLimitBytes } from "../lib/upload-limits.ts"
 import { CONSOLE_PATH } from "./paths.ts"
+import { deviceChat } from "./lfm3.ts"
 
 const LABELS: Record<string, string> = {
   processing: "Running",
@@ -972,6 +973,15 @@ export const Console = clientEntry(import.meta.url, function Console(handle: Han
         })
         if (canned) {
           pushAssistant(canned)
+          return
+        }
+      }
+      // On-device first: LFM3 answers from the browser cache when it's there; any miss
+      // (not downloaded, no WebGPU, engine error) falls through to the cloud endpoint.
+      if (!isGuest) {
+        const deviceReply = await deviceChat(chatId || "main", text, history)
+        if (deviceReply) {
+          pushAssistant(deviceReply)
           return
         }
       }

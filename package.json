@@ -10,7 +10,8 @@
     "typecheck": "tsc --noEmit",
     "test": "npm run test:remix && npm run test:node",
     "test:remix": "remix test --type server",
-    "test:node": "node --test \"tests/**/*.node-test.ts\""
+    "test:node": "node --test \"tests/**/*.node-test.ts\"",
+    "prepare": "node scripts/copy-litert-wasm.mjs"
   },
   "engines": {
     "node": ">=24.3.0"

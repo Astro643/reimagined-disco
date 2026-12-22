@@ -6,3 +6,6 @@ build
 !.env.example
 *.log
 browser-test/
+
+# LiteRT-LM WASM runtime, copied from node_modules by scripts/copy-litert-wasm.mjs
+public/litert-wasm/
