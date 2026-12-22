@@ -53,7 +53,11 @@ run({
           return commitFrame()
         }
 
-        const transition = document.startViewTransition(commitFrame)
+        // The cross-fade is the page's entrance, so the CSS entrance stagger is switched off for the new page.
+        const transition = document.startViewTransition(async () => {
+          await commitFrame()
+          document.documentElement.classList.add("vt-nav")
+        })
         const skip = () => transition.skipTransition()
         signal.addEventListener("abort", skip, { once: true })
         void transition.ready.catch(() => {})

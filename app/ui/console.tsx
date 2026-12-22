@@ -256,7 +256,8 @@ export const Console = clientEntry(import.meta.url, function Console(handle: Han
   }
   const scrollDown = () =>
     handle.queueTask(() => {
-      if (listEl) listEl.scrollTop = listEl.scrollHeight
+      const behavior = window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth"
+      listEl?.scrollTo({ top: listEl.scrollHeight, behavior })
     })
   const pushAssistant = (text: string, started = false, runId?: string) => {
     messages = [...messages, { role: "assistant" as const, text, started, ts: Date.now(), ...(runId ? { runId } : {}) }].slice(-MAX_CHAT_ITEMS)
