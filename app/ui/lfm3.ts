@@ -52,7 +52,9 @@ export function ensureLfm3(): Promise<LfmEngine | null> {
         "on-device disabled (run /provision download first)")
       return null
     }
+    console.warn("[lfm3] cache confirmed — loading WASM...")
     await loadLiteRtLm(WASM_PATH)
+    console.warn("[lfm3] WASM loaded — creating GPU engine...")
     const base = { model: LFM3_MODEL, maxNumTokens: MAX_TOKENS }
     try {
       // audioBackend enables `audio` message parts for dictation; text turns are unaffected.
