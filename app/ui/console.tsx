@@ -21,7 +21,7 @@ import {
 } from "./console/shared.ts"
 import { AUTO_IDEAS, ICON, ic } from "./console/icons.tsx"
 import { createRuns } from "./console/runs.ts"
-import { createDictation, speechSupported } from "./console/dictation.ts"
+import { createDictation, micSupported } from "./console/dictation.ts"
 import { createGuests } from "./console/guests.tsx"
 import { createViews, type ConsoleViewCtx } from "./console/views.tsx"
 
@@ -1410,7 +1410,7 @@ export const Console = clientEntry(import.meta.url, function Console(handle: Han
           : o.auto
             ? "Or type what you want your automation to do"
             : "Ask or do anything…"
-    const mic = speechSupported()
+    const mic = micSupported()
     return (
       <div class="cx-composer">
         <div class="cx-tray">
