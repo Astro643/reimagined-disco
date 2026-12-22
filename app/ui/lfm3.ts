@@ -23,6 +23,7 @@ const MAX_TOKENS = 2048
 const SYSTEM_PROMPT = `You are Controller, a concise AI assistant living in the Controller Console. You answer questions about the product and help the user phrase requests for the agent. Be direct and helpful — a few sentences, no filler. You cannot run tasks yourself in this chat; when the user asks for an action, say the agent can do it and suggest wording.`
 
 let enginePromise: Promise<LfmEngine | null> | null = null
+let noGpuWarned = false
 const conversations = new Map<string, Promise<Conversation | null>>()
 
 /** True when the browser could plausibly run the model (WebGPU present). Cache state is checked in ensureLfm3. */
@@ -37,9 +38,19 @@ export function deviceModelCached(): Promise<boolean> {
 
 /** Loads WASM + engine once. Resolves null on any failure (no WebGPU, model not cached, engine error). */
 export function ensureLfm3(): Promise<LfmEngine | null> {
-  if (!lfm3PossiblySupported()) return Promise.resolve(null)
+  if (!lfm3PossiblySupported()) {
+    if (!noGpuWarned) {
+      noGpuWarned = true
+      console.warn("[lfm3] WebGPU unavailable — on-device inference disabled")
+    }
+    return Promise.resolve(null)
+  }
   enginePromise ??= (async () => {
-    if (!(await deviceModelCached())) return null
+    if (!(await deviceModelCached())) {
+      console.warn("[lfm3] LFM3 bundle not found in LiteRT model cache — " +
+        "on-device disabled (run /provision download first)")
+      return null
+    }
     await loadLiteRtLm(WASM_PATH)
     const base = { model: LFM3_MODEL, maxNumTokens: MAX_TOKENS }
     try {
