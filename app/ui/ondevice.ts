@@ -17,14 +17,19 @@ export interface ModelDownloadProgress {
   totalBytes: number
 }
 
-/** True when a model whose hf path contains `match` is already in the LiteRT-LM cache. */
+/** True when a model whose hf repo/path/url contains `match` is already in the LiteRT-LM cache. */
 export async function ondeviceModelCached(match: string): Promise<boolean> {
   try {
     const { getDefaultModelCache } = await import("@litert-lm/core/model-cache")
     const cache = getDefaultModelCache()
     if (!cache?.list) return false
     const entries = await cache.list()
-    return entries.some((entry) => (entry.hfPath ?? "").includes(match))
+    const needle = match.toLowerCase()
+    return entries.some((entry) =>
+      [entry.hfRepo, entry.hfPath, entry.url, entry.key]
+        .filter(Boolean)
+        .some((field) => String(field).toLowerCase().includes(needle)),
+    )
   } catch {
     return false
   }
