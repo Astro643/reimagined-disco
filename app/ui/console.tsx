@@ -9,15 +9,15 @@ import { deviceChat } from "./lfm3.ts"
 import { deviceAgentRun } from "./device-agent.ts"
 
 import {
-  CHAT_ID_KEY, CHAT_KEY, CHAT_OWNER_KEY, CONSENT_KEY, DAY_LABELS, DEBIT_LABELS, FINAL, GIVE_UP_MS,
+  CHAT_ID_KEY, CHAT_KEY, CHAT_OWNER_KEY, CONSENT_KEY, DEBIT_LABELS, FINAL, GIVE_UP_MS,
   GUEST_FREE, GUEST_IDEAS, IDEAS_ASK, IDEAS_DISCORD, IDEAS_TASK, LABELS, LEGACY_KEYS, MAX_ATTACH,
   MAX_CHAT_ITEMS, MAX_ITEMS, MODE_HINT_KEY, MODE_KEY, POLL_MS, SESSIONS_SHOWN, SIDE_KEY,
-  SLOW_API_MS, SLOW_POLL_MS, STORE_KEY, STREAM_RETRY_MS, STREAM_SAFETY_POLL_MS, SESSION_RETRY_MS,
-  TOOLS_KEY, TOOL_IDS, TOOL_ITEMS, centsMoney, connectorBlurb, fmtSize, mergeRunStep, pollDelay,
-  scheduleWhen, stamp,
+  SLOW_API_MS, SLOW_POLL_MS, STORE_KEY,
+  STREAM_RETRY_MS, STREAM_SAFETY_POLL_MS, SESSION_RETRY_MS, TOOLS_KEY, centsMoney, connectorBlurb,
+  fmtSize, mergeRunStep, scheduleWhen, stamp,
   type Attachment, type ChatMsg, type ConnectorItem, type ConsoleViewer, type CreditInfo,
-  type DiscordStatus, type Mode, type OpItem, type Popup, type PreviewData, type RunOutput,
-  type RunSession, type RunStep, type ScheduleItem, type ToolId, type View,
+  type DiscordStatus, type Mode, type OpItem, type Popup, type PreviewData,
+  type RunSession, type ScheduleItem, type View,
 } from "./console/shared.ts"
 import { AUTO_IDEAS, ICON, ic } from "./console/icons.tsx"
 import { createRuns } from "./console/runs.ts"
@@ -98,7 +98,7 @@ export const Console = clientEntry(import.meta.url, function Console(handle: Han
   let userPlan: string | null = boot && !boot.guest ? (boot.plan ?? null) : null
   let menuOpen = false
   let plusBtn: HTMLButtonElement | undefined
-  let toolsOff = new Set<ToolId>()
+
   let menuView: "main" | "connectors" = "main"
   let connectors: { state: "idle" | "loading" | "ready" | "error"; enabled: boolean; canRequest: boolean; items: ConnectorItem[] } = {
     state: "idle",
@@ -937,7 +937,7 @@ export const Console = clientEntry(import.meta.url, function Console(handle: Han
     saveChat,
     syncChat,
   })
-  const { approveOp, cancelOp, closeStream, watch, poll, streams, cancelling, polledAt } = runs
+  const { closeStream, watch, poll, streams, polledAt } = runs
 
   // Dictation and guest cards — small feature modules; state stays here via accessors.
   const dictation = createDictation({ signal: handle.signal, getDraft: draft, setDraft, say, refresh })
@@ -962,11 +962,6 @@ export const Console = clientEntry(import.meta.url, function Console(handle: Han
   // View layer, part 1 — run rows, empty states, chat thread, Discord connect panel.
   // State stays here; the views read and write it through this context.
   const viewCtx: ConsoleViewCtx = {
-    items: () => items,
-    selectedSessionId: () => selectedSessionId,
-    cancelling,
-    approveOp,
-    cancelOp,
     setDraft,
     refresh,
     focusInput,

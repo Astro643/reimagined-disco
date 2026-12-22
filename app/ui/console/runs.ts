@@ -7,7 +7,6 @@ import {
   FINAL,
   GIVE_UP_MS,
   MAX_CHAT_ITEMS,
-  POLL_MS,
   SESSION_RETRY_MS,
   STREAM_RETRY_MS,
   STREAM_SAFETY_POLL_MS,
@@ -297,8 +296,5 @@ export function createRuns(deps: RunsDeps) {
     announceFinished()
   }
 
-  return { approveOp, cancelOp, closeStream, watch, poll, announceFinished, streams, cancelling, polledAt }
+  return { approveOp, cancelOp, closeStream, watch, poll, streams, polledAt }
 }
-
-// The tick interval that drives watch+poll lives in console.tsx; this is just the cadence.
-export const RUN_TICK_MS = POLL_MS

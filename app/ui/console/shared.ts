@@ -81,15 +81,6 @@ export const mergeRunStep = (steps: RunStep[] | undefined, next: RunStep): RunSt
   return list.sort((a, b) => a.index - b.index)
 }
 
-export type ToolId = "browser" | "web_search" | "research" | "code" | "subagents"
-export const TOOL_ITEMS: { id: ToolId; label: string; trialOnly: boolean; icon: string[] }[] = [
-  { id: "browser", label: "Browser", trialOnly: true, icon: ["M4 5h16a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1z", "M3 9.5h18", "M6.5 7.25h.01", "M9 7.25h.01"] },
-  { id: "web_search", label: "Web search", trialOnly: false, icon: ["M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z", "M3 12h18", "M12 3c2.6 2.4 4 5.5 4 9s-1.4 6.6-4 9c-2.6-2.4-4-5.5-4-9s1.4-6.6 4-9z"] },
-  { id: "research", label: "Deep research", trialOnly: true, icon: ["M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z", "M15.8 8.2l-1.9 5.7-5.7 1.9 1.9-5.7z"] },
-  { id: "code", label: "Code", trialOnly: false, icon: ["M8 8l-4 4 4 4", "M16 8l4 4-4 4", "M13.5 6l-3 12"] },
-  { id: "subagents", label: "Subagents", trialOnly: true, icon: ["M12 12v7", "M6 7v2a3 3 0 0 0 3 3h6a3 3 0 0 0 3-3V7", "M6 4.5a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3z", "M18 4.5a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3z", "M12 17.5a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3z"] },
-]
-
 export interface ConnectorItem {
   slug: string
   name: string
@@ -114,7 +105,6 @@ export interface Attachment {
 export const MAX_ATTACH = 5
 export const fmtSize = (n: number) =>
   n < 1024 ? `${n} B` : n < 1024 * 1024 ? `${Math.max(1, Math.round(n / 1024))} KB` : `${Math.round(n / (1024 * 1024))} MB`
-export const TOOL_IDS = new Set<string>(TOOL_ITEMS.map((t) => t.id))
 
 export interface ChatMsg {
   role: "user" | "assistant"

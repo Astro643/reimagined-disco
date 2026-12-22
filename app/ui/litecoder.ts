@@ -34,11 +34,3 @@ export function requestLiteCoder(reason: LiteCoderTrigger, detail?: string): boo
   return true
 }
 
-/** Whether an escalation has already been requested on this device. */
-export function liteCoderRequested(): boolean {
-  try {
-    return localStorage.getItem(REQUEST_KEY) !== null
-  } catch {
-    return false
-  }
-}
