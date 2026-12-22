@@ -20,6 +20,7 @@ import {
   type RunSession, type RunStep, type ScheduleItem, type ToolId, type View,
 } from "./console/shared.ts"
 import { AUTO_IDEAS, ICON, ic } from "./console/icons.tsx"
+import { createRuns } from "./console/runs.ts"
 
 export type { ConsoleViewer } from "./console/shared.ts"
 
@@ -37,8 +38,6 @@ export const Console = clientEntry(import.meta.url, function Console(handle: Han
   let input: HTMLTextAreaElement | undefined
   let codeInput: HTMLInputElement | undefined
   let listEl: HTMLElement | undefined
-  let polling = false
-  let pausedUntil = 0
   let isOpen = Boolean(boot)
   let opening = false
   let panel: HTMLElement | undefined
@@ -119,12 +118,6 @@ export const Console = clientEntry(import.meta.url, function Console(handle: Han
   let codeDraft = ""
   let codeError = ""
   let linking = false
-  const cancelling = new Set<string>()
-  const polledAt = new Map<string, number>()
-  // One live stream per unfinished request (Server-Sent Events). If it cannot connect or drops, the request falls
-  // back to polling and the stream is retried a few seconds later; nothing depends on it being up.
-  const streams = new Map<string, EventSource>()
-  const streamRetryAt = new Map<string, number>()
   const autosize = () => {
     if (!input?.isConnected) return
     input.style.height = "auto"
@@ -856,187 +849,6 @@ export const Console = clientEntry(import.meta.url, function Console(handle: Han
     refresh()
   }
 
-  const approveOp = async (item: OpItem, approved: boolean) => {
-    if (!item.approval || item.approvalPending) return
-    patch(item.id, { approvalPending: true })
-    refresh()
-    try {
-      const r = await api("/api/controller/agent/approve/" + encodeURIComponent(item.id), {
-        method: "POST",
-        body: { approval_token: item.approval.approval_token, approved },
-        signal: handle.signal,
-      })
-      if (!r.ok) {
-        say(reason(r, "Could not submit that decision."), true)
-        patch(item.id, { approvalPending: false })
-      } else {
-        patch(item.id, { status: "processing", approval: undefined, approvalPending: false })
-        say("")
-      }
-      save()
-    } catch {
-      networkError()
-      patch(item.id, { approvalPending: false })
-    }
-    refresh()
-  }
-
-  const cancelOp = async (item: OpItem) => {
-    cancelling.add(item.id)
-    refresh()
-    try {
-      const r = await api("/api/controller/agent/cancel/" + encodeURIComponent(item.id), { method: "POST", signal: handle.signal })
-      if (r.ok) {
-        patch(item.id, { status: "cancelled", note: "" })
-        save()
-      } else {
-        say(reason(r, "Could not cancel."), true)
-      }
-    } catch {
-      networkError()
-    }
-    cancelling.delete(item.id)
-    refresh()
-  }
-
-  const closeStream = (id: string) => {
-    streams.get(id)?.close()
-    streams.delete(id)
-  }
-
-  // Opens the live stream for a request that has not finished. Safe to call repeatedly.
-  const watch = (item: OpItem) => {
-    if (typeof EventSource === "undefined" || FINAL.has(item.status) || streams.has(item.id)) return
-    if (Date.now() < (streamRetryAt.get(item.id) ?? 0)) return
-    const id = item.id
-    const source = new EventSource("/api/controller/agent/stream/" + encodeURIComponent(id))
-    streams.set(id, source)
-
-    const change = (next: Partial<OpItem>) => {
-      patch(id, next)
-      if (!handle.signal.aborted) refresh()
-    }
-    const parse = (event: Event) => {
-      try {
-        return JSON.parse((event as MessageEvent<string>).data) as Record<string, unknown>
-      } catch {
-        return {}
-      }
-    }
-    const text = (value: unknown, max = 120) => (typeof value === "string" ? value.slice(0, max) : "")
-
-    source.addEventListener("snapshot", (event) => {
-      const data = parse(event)
-      const approval = data.approval as { approval_token?: string; label?: string; tool?: string } | undefined
-      change({
-        ...(typeof data.status === "string" && !FINAL.has(data.status) ? { status: data.status } : {}),
-        ...(approval?.approval_token ? { approval: { approval_token: approval.approval_token, label: approval.label, tool: approval.tool } } : {}),
-        stepsDone: typeof data.steps_done === "number" ? data.steps_done : 0,
-      })
-    })
-    source.addEventListener("thinking", () => change({ live: "Thinking…" }))
-    source.addEventListener("step_start", (event) => {
-      const data = parse(event)
-      change({ live: text(data.label) || "Working…" })
-      if (typeof data.index === "number") {
-        const tool = text(data.tool, 60)
-        const prevSteps = items.find((entry) => entry.id === id)?.runSteps
-        // A rejected/timed-out approval never gets a step_end — the next real step_start retires its "waiting" row.
-        const settled = (prevSteps ?? []).map((s) =>
-          s.state === "waiting" && s.index !== data.index ? { ...s, state: "failed" as const } : s,
-        )
-        patch(id, {
-          runSteps: mergeRunStep(settled, {
-            tool,
-            label: text(data.label, 160),
-            index: data.index,
-            state: "active",
-            at: Date.now(),
-          }),
-        })
-      }
-    })
-    source.addEventListener("step_end", (event) => {
-      const data = parse(event)
-      const done = (items.find((entry) => entry.id === id)?.stepsDone ?? 0) + 1
-      change({ stepsDone: done, live: data.ok === false ? `Step failed: ${text(data.error, 80) || text(data.label)}` : "" })
-      if (typeof data.index === "number") {
-        const prev = items.find((entry) => entry.id === id)?.runSteps?.find((s) => s.index === data.index)
-        patch(id, {
-          runSteps: mergeRunStep(items.find((entry) => entry.id === id)?.runSteps, {
-            tool: text(data.tool, 60) || prev?.tool || "",
-            label: text(data.label, 160) || prev?.label || "",
-            index: data.index,
-            state: data.ok === false ? "failed" : "done",
-            ms: prev?.at ? Date.now() - prev.at : undefined,
-          }),
-        })
-      }
-    })
-    source.addEventListener("approval", (event) => {
-      const data = parse(event)
-      if (typeof data.approval_token !== "string") return
-      const prev = items.find((entry) => entry.id === id)
-      const nextIndex = (prev?.runSteps ?? []).reduce((m, s) => Math.max(m, s.index), -1) + 1
-      patch(id, {
-        runSteps: mergeRunStep(prev?.runSteps, {
-          tool: text(data.tool, 60),
-          label: text(data.label, 160),
-          index: nextIndex,
-          state: "waiting",
-        }),
-      })
-      change({
-        status: "awaiting_approval",
-        live: "",
-        approval: { approval_token: data.approval_token, label: text(data.label, 600), tool: text(data.tool, 60) },
-        approvalPending: false,
-      })
-    })
-    source.addEventListener("resumed", () => change({ status: "processing", approval: undefined, approvalPending: false }))
-    source.addEventListener("done", () => {
-      // The final text lives behind the status endpoint; ask for it right away instead of waiting for the next tick.
-      closeStream(id)
-      change({ live: "" })
-      polledAt.set(id, 0)
-      void poll()
-    })
-    source.onerror = () => {
-      // The browser would retry on its own, but a stream that keeps failing should hand over to polling cleanly.
-      closeStream(id)
-      streamRetryAt.set(id, Date.now() + STREAM_RETRY_MS)
-    }
-  }
-
-  // Search does not show a run's steps. When the run it started finishes, the answer arrives as ordinary text.
-  const announceFinished = () => {
-    let changed = false
-    for (const item of items) {
-      if (item.from !== "chat" || item.told || !FINAL.has(item.status) || item.outputs === undefined) continue
-      // An answer belongs to the conversation that asked. If another one is open, it waits until that one is reopened.
-      if (item.chatId && item.chatId !== chatId) continue
-      item.told = true
-      changed = true
-      if (item.status === "unknown" || messages.some((m) => m.answerFor === item.id)) continue
-      const files = item.outputs.length ? `\n\nSaved to your Artifacts: ${item.outputs.map((o) => o.name).join(", ")}.` : ""
-      const text =
-        item.status === "completed"
-          ? (item.note || "Done.") + files
-          : item.status === "cancelled"
-            ? "That was cancelled."
-            : item.note || "That did not work out. Try asking again."
-      const entry: ChatMsg = { role: "assistant", text, ts: Date.now(), answerFor: item.id }
-      messages = [...messages, entry].slice(-MAX_CHAT_ITEMS)
-      saveChat()
-      syncChat()
-    }
-    if (changed) {
-      save()
-      refresh()
-      scrollDown()
-    }
-  }
-
   const sessionName = (session: RunSession) => session.title || session.prompt
 
   const startRename = (session: RunSession) => {
@@ -1101,75 +913,29 @@ export const Console = clientEntry(import.meta.url, function Console(handle: Han
     }
   }
 
-  const poll = async () => {
-    if (polling || Date.now() < pausedUntil) return
-    polling = true
-    const now = Date.now()
-    const due = items.filter(
-      (item) =>
-        (!FINAL.has(item.status) || item.outputs === undefined) &&
-        now - (polledAt.get(item.id) ?? 0) >= (streams.has(item.id) ? STREAM_SAFETY_POLL_MS : pollDelay(item, now)),
-    )
-    try {
-      await Promise.all(
-        due.map(async (item) => {
-          polledAt.set(item.id, now)
-          if (!FINAL.has(item.status) && now - item.ts > GIVE_UP_MS) return patch(item.id, { status: "stalled" })
-          try {
-            const r = await api<{
-              status?: string
-              error?: string
-              result?: string
-              outputs?: RunOutput[]
-              approval?: { approval_token?: string; label?: string; tool?: string }
-            }>("/api/controller/agent/status/" + encodeURIComponent(item.id), { signal: handle.signal })
-            if (r.status === 401) {
-              pausedUntil = Date.now() + SESSION_RETRY_MS
-              return say(reason(r, ""), true)
-            }
-            if (r.status === 404) return patch(item.id, { status: "unknown", note: "", outputs: [] })
-            if (!r.ok || !r.data.status) return
-            const note = r.data.error || r.data.result || ""
-            const outputs = Array.isArray(r.data.outputs) ? r.data.outputs : []
-            const outputsChanged = item.outputs === undefined || JSON.stringify(outputs) !== JSON.stringify(item.outputs)
-            const approval =
-              r.data.status === "awaiting_approval" && typeof r.data.approval?.approval_token === "string"
-                ? {
-                    approval_token: r.data.approval.approval_token,
-                    label: r.data.approval.label,
-                    tool: r.data.approval.tool,
-                  }
-                : undefined
-            if (
-              r.data.status !== item.status ||
-              note !== item.note ||
-              outputsChanged ||
-              approval?.approval_token !== item.approval?.approval_token
-            ) {
-              patch(item.id, {
-                status: r.data.status,
-                note,
-                outputs,
-                approval,
-                approvalPending: false,
-                ...(FINAL.has(r.data.status) ? { live: "" } : {}),
-              })
-              if (FINAL.has(r.data.status)) closeStream(item.id)
-            }
-          } catch {}
-        }),
-      )
-      // Debits land in real time during a run — refresh the Usage numbers while anything is live.
-      if (!isGuest && items.some((item) => !FINAL.has(item.status)) && Date.now() - creditsAt > 8000) void loadCredits()
-    } finally {
-      polling = false
-    }
-    if (due.length && !handle.signal.aborted) {
-      save()
-      refresh()
-    }
-    announceFinished()
-  }
+  // Run watching: live streams, status polling, approvals and cancel — the "runs" feature,
+  // extracted to console/runs.ts. State stays here; the module gets read/write accessors.
+  const runs = createRuns({
+    signal: handle.signal,
+    getItems: () => items,
+    patch,
+    save,
+    refresh,
+    say,
+    networkError,
+    scrollDown,
+    isGuest: () => isGuest,
+    loadCredits: () => void loadCredits(),
+    creditsStale: () => Date.now() - creditsAt > 8000,
+    getChatId: () => chatId,
+    getMessages: () => messages,
+    setMessages: (next) => {
+      messages = next
+    },
+    saveChat,
+    syncChat,
+  })
+  const { approveOp, cancelOp, closeStream, watch, poll, streams, cancelling, polledAt } = runs
 
   const scrollToSession = (id: string, attempt = 0) => {
     const row = document.getElementById("run-session-" + id)
