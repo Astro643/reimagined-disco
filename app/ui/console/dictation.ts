@@ -1,9 +1,8 @@
-// Dictation feature: on-device LFM3-Audio transcription when its model is cached, otherwise the
-// browser's SpeechRecognition. The first voice click also kicks off the ~1.5 GB audio-model
-// download in the background, so later clicks switch to the on-device path by themselves.
-// Extracted from console.tsx; state lives here, UI updates go through refresh().
+// Dictation feature: on-device LFM3-Audio transcription when its model is cached (provisioning
+// downloads the same bundle chat uses), otherwise the browser's SpeechRecognition. Extracted
+// from console.tsx; state lives here, UI updates go through refresh().
 
-import { prefetchVoiceModel, startVoiceRecording, transcribeVoice, voiceModelReady, voicePossiblySupported, type VoiceRecording } from "../voice.ts"
+import { startVoiceRecording, transcribeVoice, voiceModelReady, voicePossiblySupported, type VoiceRecording } from "../voice.ts"
 
 export function speechSupported(): boolean {
   if (typeof window === "undefined") return false
@@ -30,7 +29,6 @@ export function createDictation(deps: DictationDeps) {
   let mode: "off" | "browser" | "device" = "off"
   let recognition: { stop: () => void } | undefined
   let recording: VoiceRecording | undefined
-  let prefetchNoted = false
 
   const appendTranscript = (spoken: string) => {
     const base = getDraft().trim()
@@ -115,16 +113,10 @@ export function createDictation(deps: DictationDeps) {
       return
     }
     void (async () => {
-      // On-device first once its bundle is cached; otherwise the browser engine while the
-      // model downloads in the background for next time.
+      // On-device first once its bundle is cached; otherwise the browser engine.
       if (await voiceModelReady()) {
         await startDevice()
         return
-      }
-      prefetchVoiceModel()
-      if (!prefetchNoted) {
-        prefetchNoted = true
-        say("Downloading the voice model in the background — dictation stays on the browser engine until it's ready.")
       }
       if (!startBrowser() && !voicePossiblySupported()) {
         say("Voice input is not available in this browser.", true)

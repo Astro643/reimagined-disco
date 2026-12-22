@@ -1,80 +1,26 @@
-// On-device dictation through LiteRT-LM (LFM3-Audio-2B): the mic recording goes to the model as
-// an `audio` message part and the reply text is the transcript. Same fail-open contract as
-// lfm3.ts — every entry point resolves null/false so the Console falls back to the browser's
-// SpeechRecognition or gives up quietly.
-//
-// The model is NOT downloaded during provisioning (it's ~1.5 GB); prefetchVoiceModel() is kicked
-// off lazily the first time voice input is used, and transcribeVoice() only engages once the
-// bundle is actually in the model cache.
+// On-device dictation through the shared LiteRT-LM engine (LFM3-Audio-2B — the same bundle the
+// chat and device agent use, see lfm3.ts). The mic recording goes in as an `audio` message part
+// and the reply text is the transcript. Fail-open like lfm3.ts: null means "use the fallback".
 
-import { Backend, Engine, loadLiteRtLm } from "@litert-lm/core"
+import { deviceModelCached, ensureLfm3, stripThinking } from "./lfm3.ts"
 
-import { LFM3_AUDIO_MODEL, prefetchLfm3Audio } from "./ondevice.ts"
-import { stripThinking } from "./lfm3.ts"
-
-type VoiceEngine = Awaited<ReturnType<typeof Engine.create>>
-
-const WASM_PATH = "/litert-wasm/"
-const MAX_TOKENS = 2048
 // The audio encoder always reads a full 30 s window; cap recordings there.
 const MAX_RECORD_SECONDS = 29
 const TARGET_RATE = 16000
 
-// The card's measured transcription prompt — do not paraphrase.
+// The model card's measured transcription prompt — do not paraphrase.
 const ASR_SYSTEM = "Perform ASR in English."
-
-let enginePromise: Promise<VoiceEngine | null> | null = null
-let prefetchStarted = false
 
 export function voicePossiblySupported(): boolean {
   return (
     typeof navigator !== "undefined" &&
-    "gpu" in navigator &&
     typeof navigator.mediaDevices?.getUserMedia === "function"
   )
 }
 
-async function audioModelIsCached(): Promise<boolean> {
-  try {
-    const { getDefaultModelCache } = await import("@litert-lm/core/model-cache")
-    const cache = getDefaultModelCache()
-    if (!cache?.list) return false
-    const entries = await cache.list()
-    return entries.some((entry) => (entry.hfPath ?? "").includes("LFM3-Audio-2B"))
-  } catch {
-    return false
-  }
-}
-
-/** Kicks off the background download once per page load. Safe to call repeatedly. */
-export function prefetchVoiceModel(): void {
-  if (prefetchStarted || !voicePossiblySupported()) return
-  prefetchStarted = true
-  void prefetchLfm3Audio(() => {}).catch(() => {})
-}
-
-/** True when the audio bundle is in the cache — the only state where on-device dictation can run. */
-export async function voiceModelReady(): Promise<boolean> {
-  return voicePossiblySupported() && (await audioModelIsCached())
-}
-
-/** Loads WASM + the audio engine once. GPU first, CPU fallback; null on any failure. */
-function ensureVoiceEngine(): Promise<VoiceEngine | null> {
-  enginePromise ??= (async () => {
-    if (!(await audioModelIsCached())) return null
-    await loadLiteRtLm(WASM_PATH)
-    const base = { model: LFM3_AUDIO_MODEL, maxNumTokens: MAX_TOKENS }
-    try {
-      return await Engine.create({ ...base, audioBackend: Backend.GPU })
-    } catch {
-      return await Engine.create({ ...base, audioBackend: Backend.CPU })
-    }
-  })().catch((error) => {
-    console.warn("[voice] engine failed:", error)
-    enginePromise = null
-    return null
-  })
-  return enginePromise
+/** True when the on-device bundle is cached — dictation can run without any download. */
+export function voiceModelReady(): Promise<boolean> {
+  return voicePossiblySupported() ? deviceModelCached() : Promise.resolve(false)
 }
 
 export interface VoiceRecording {
@@ -176,15 +122,14 @@ function encodeWav(pcm: Float32Array): Blob {
 }
 
 /**
- * Transcribes a WAV blob on-device. Resolves the transcript text, or null when the engine or
- * model isn't usable — callers then fall back to SpeechRecognition or report unavailability.
+ * Transcribes a WAV blob on the shared engine. Resolves the transcript text, or null when the
+ * engine or model isn't usable — callers then fall back to SpeechRecognition.
  */
 export async function transcribeVoice(wav: Blob): Promise<string | null> {
-  const engine = await ensureVoiceEngine()
+  const engine = await ensureLfm3()
   if (!engine) return null
   try {
-    // A fresh conversation per clip: the 2K context can't hold history anyway, and the card
-    // warns one Engine should serve one conversation at a time.
+    // A fresh conversation per clip: the 2K context can't hold history anyway.
     const conversation = await engine.createConversation({
       preface: { messages: [{ role: "system", content: ASR_SYSTEM }] },
     })

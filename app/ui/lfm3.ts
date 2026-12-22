@@ -1,17 +1,18 @@
-// On-device chat through LiteRT-LM (LFM3-1.7B, WebGPU). The model is prefetched into the
+// On-device chat through LiteRT-LM (LFM3-Audio-2B, WebGPU). The model is prefetched into the
 // browser cache by /provision (see ondevice.ts); this module only ever loads it from that
 // cache — if it isn't there, or WebGPU/the engine fails, callers fall back to the cloud chat
 // endpoint. Everything here resolves null instead of throwing so the Console can degrade
-// silently.
+// silently. The same engine also serves on-device dictation (voice.ts): audioBackend is enabled
+// so `audio` message parts are accepted, and text-only turns are unaffected.
 //
 // Inference runs on the main thread: Remix's asset server has no worker bundling, and engine
 // init is a one-time cost while generation itself is async on the GPU. Revisit if init jank
 // shows up in practice.
 
-import { Engine, loadLiteRtLm } from "@litert-lm/core"
+import { Backend, Engine, loadLiteRtLm } from "@litert-lm/core"
 import type { Conversation } from "@litert-lm/core"
 
-import { LFM3_MODEL } from "./ondevice.ts"
+import { LFM3_MODEL, ondeviceModelCached } from "./ondevice.ts"
 
 type LfmEngine = Awaited<ReturnType<typeof Engine.create>>
 
@@ -29,25 +30,24 @@ export function lfm3PossiblySupported(): boolean {
   return typeof navigator !== "undefined" && "gpu" in navigator
 }
 
-async function modelIsCached(): Promise<boolean> {
-  try {
-    const { getDefaultModelCache } = await import("@litert-lm/core/model-cache")
-    const cache = getDefaultModelCache()
-    if (!cache?.list) return false
-    const entries = await cache.list()
-    return entries.some((entry) => (entry.hfPath ?? "").includes("LFM3-1.7B"))
-  } catch {
-    return false
-  }
+/** True when the on-device bundle is in the model cache (no engine load — cheap enough for UI checks). */
+export function deviceModelCached(): Promise<boolean> {
+  return ondeviceModelCached("LFM3-Audio-2B")
 }
 
 /** Loads WASM + engine once. Resolves null on any failure (no WebGPU, model not cached, engine error). */
 export function ensureLfm3(): Promise<LfmEngine | null> {
   if (!lfm3PossiblySupported()) return Promise.resolve(null)
   enginePromise ??= (async () => {
-    if (!(await modelIsCached())) return null
+    if (!(await deviceModelCached())) return null
     await loadLiteRtLm(WASM_PATH)
-    return await Engine.create({ model: LFM3_MODEL, maxNumTokens: MAX_TOKENS })
+    const base = { model: LFM3_MODEL, maxNumTokens: MAX_TOKENS }
+    try {
+      // audioBackend enables `audio` message parts for dictation; text turns are unaffected.
+      return await Engine.create({ ...base, audioBackend: Backend.GPU })
+    } catch {
+      return await Engine.create({ ...base, audioBackend: Backend.CPU })
+    }
   })().catch((error) => {
     console.warn("[lfm3] engine failed:", error)
     enginePromise = null
