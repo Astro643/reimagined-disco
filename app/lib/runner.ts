@@ -267,6 +267,40 @@ function pushToolExchange(state: AgentState, call: AgentToolCall, result: AgentT
   state.steps.push({ tool: call.tool, label: call.label, ok: result.ok, output: result.output })
 }
 
+// The model's delegate turn is recorded as the "delegate" pseudo-call it
+// emitted (matching the SFT format), while the step ledger keeps the real
+// agent_subagent entry for UI/memory ground truth.
+function pushDelegateExchange(state: AgentState, instruction: string, helper: AgentToolCall, result: AgentToolResult) {
+  state.messages.push({
+    role: "assistant",
+    content: JSON.stringify({
+      type: "tool",
+      call: { tool: "delegate", label: `Subagent: ${instruction.slice(0, 80)}`, arguments: { instruction } },
+    }),
+  })
+  state.messages.push({
+    role: "tool",
+    content: `${helper.tool} (${result.ok ? "ok" : "failed"}): ${result.output}`,
+  })
+  state.steps.push({ tool: helper.tool, label: helper.label, ok: result.ok, output: result.output })
+}
+
+// A parallel burst was ONE assistant turn with several calls — store it that
+// way (one "tools" envelope, then one tool message per result, in order) so the
+// tag-format history rebuild shows the same grouped <tool_call> blocks the
+// model was trained on, not N fake sequential turns.
+function pushBatchExchange(state: AgentState, calls: AgentToolCall[], results: AgentToolResult[]) {
+  state.messages.push({ role: "assistant", content: JSON.stringify({ type: "tools", calls }) })
+  calls.forEach((call, index) => {
+    const result = results[index]
+    state.messages.push({
+      role: "tool",
+      content: `${call.tool} (${result.ok ? "ok" : "failed"}): ${result.output}`,
+    })
+    state.steps.push({ tool: call.tool, label: call.label, ok: result.ok, output: result.output })
+  })
+}
+
 async function finishRun(runId: string, status: string, result: unknown) {
   unregisterRunBridge(runId)
   await setRunStatus(runId, status, result)
@@ -399,10 +433,8 @@ async function runAgent(runId: string) {
       if (taintsRun(entry.tool, approvalContext())) state.tainted = true
     })
     state.current = undefined
-    calls.forEach((entry, index) => {
-      pushToolExchange(state, entry, results[index])
-      refreshMemory(entry, results[index])
-    })
+    pushBatchExchange(state, calls, results)
+    calls.forEach((entry, index) => refreshMemory(entry, results[index]))
     await saveRunState(runId, state)
   }
 
@@ -454,6 +486,18 @@ async function runAgent(runId: string) {
         })
         continue
       }
+      if (agentTurn.type === "memory") {
+        // Helper-side update_todos pseudo-call: record the exchange, consume no step.
+        inner.messages.push({
+          role: "assistant",
+          content: JSON.stringify({
+            type: "tool",
+            call: { tool: "update_todos", label: "Update task list", arguments: agentTurn.callArgs ?? {} },
+          }),
+        })
+        inner.messages.push({ role: "tool", content: "update_todos (ok): task list and notes updated." })
+        continue
+      }
       const wanted = agentTurn.type === "tools" ? agentTurn.calls : [agentTurn.call]
       // Helpers may read and use the sandbox, but never write: anything else is
       // refused in-band (recorded like a failed call, so the message history
@@ -493,12 +537,14 @@ async function runAgent(runId: string) {
   const interruptedCalls = () =>
     state.current?.calls ?? (state.current?.call ? [state.current.call] : [])
   if (state.current?.phase === "running") {
-    for (const call of interruptedCalls()) {
-      pushToolExchange(state, call, {
-        ok: false,
-        output: "The server restarted while this step was running, so whether it finished is unknown. Inspect the current state before retrying it.",
-      })
+    const calls = interruptedCalls()
+    const interrupted = {
+      ok: false,
+      output: "The server restarted while this step was running, so whether it finished is unknown. Inspect the current state before retrying it.",
     }
+    // A batch keeps its grouped exchange; a lone call stays a single exchange.
+    if (calls.length > 1) pushBatchExchange(state, calls, calls.map(() => interrupted))
+    else for (const call of calls) pushToolExchange(state, call, interrupted)
     state.current = undefined
   } else if (state.current?.phase === "chosen") {
     state.queue.unshift(...interruptedCalls()) // handled again below; approvals (if any) are still on the run row
@@ -607,6 +653,21 @@ async function runAgent(runId: string) {
           break
         }
         applyTurnMemory(state, turn)
+        if (turn.type === "memory") {
+          // Pseudo-tool turn (tag format only): the model rewrote its own task
+          // list/notes via {"name":"update_todos"}. Record the exchange so the
+          // history stays consistent, but consume no step — memory is not work.
+          state.messages.push({
+            role: "assistant",
+            content: JSON.stringify({
+              type: "tool",
+              call: { tool: "update_todos", label: "Update task list", arguments: turn.callArgs ?? {} },
+            }),
+          })
+          state.messages.push({ role: "tool", content: "update_todos (ok): task list and notes updated." })
+          await saveRunState(runId, state)
+          continue
+        }
         if (turn.type === "delegate") {
           // Model-initiated helper: the model chose it, the run is full-access
           // (trial/operator), and helper quota remains — those are the three
@@ -627,11 +688,11 @@ async function runAgent(runId: string) {
             emitRunEvent(runId, stepEnd(helper, { ok: result.ok, output: result.output }, helperIndex))
             if (result.tainted) state.tainted = true
             state.current = undefined
-            pushToolExchange(state, helper, { ok: result.ok, output: result.output })
+            pushDelegateExchange(state, turn.instruction, helper, { ok: result.ok, output: result.output })
             refreshMemory(helper, { ok: result.ok, output: result.output })
             await saveRunState(runId, state)
           } else {
-            pushToolExchange(state, helper, {
+            pushDelegateExchange(state, turn.instruction, helper, {
               ok: false,
               output: "Subagents are not available for this run (full-access plan and helper quota required). Do the research yourself with the read-only tools.",
             })
