@@ -192,21 +192,17 @@ export const Provision = clientEntry(import.meta.url, function Provision(handle:
               {stage.text}
             </p>
             {hint ? <p class="ob-hint" data-pv="hint" aria-live="polite">{hint}</p> : null}
-            <div class="ob-foot">
-              <form
-                id="provision-done"
-                method="post"
-                action="/provision/done"
-                class="ob-foot-form"
-                mix={ref((node) => {
-                  form = node as HTMLFormElement
-                })}
-              >
-                <button class="ob-link ob-exit" type="submit" name="action" value="skip">
-                  {"Skip setup"}
-                </button>
-              </form>
-            </div>
+            {/* Submitted programmatically when provisioning finishes; there is no skip — the
+                download either completes or fails open to the cloud model. */}
+            <form
+              id="provision-done"
+              method="post"
+              action="/provision/done"
+              hidden
+              mix={ref((node) => {
+                form = node as HTMLFormElement
+              })}
+            />
           </div>
         </div>
       </main>
