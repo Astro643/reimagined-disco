@@ -326,6 +326,18 @@ export default createController(routes, {
     async agentApprove(context) {
       return serverActions.approveRun(context)
     },
+    async deviceRun(context) {
+      return serverActions.deviceRun(context)
+    },
+    async deviceTool(context) {
+      return serverActions.deviceTool(context)
+    },
+    async deviceDone(context) {
+      return serverActions.deviceDone(context)
+    },
+    async deviceFail(context) {
+      return serverActions.deviceFail(context)
+    },
     async consoleChat(context) {
       return serverActions.consoleChat(context)
     },

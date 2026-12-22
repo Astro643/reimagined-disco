@@ -56,7 +56,7 @@ export function ensureLfm3(): Promise<LfmEngine | null> {
   return enginePromise
 }
 
-function stripThinking(text: string): string {
+export function stripThinking(text: string): string {
   // LFM3 thinks in a <think> block before answering; drop it (and an unclosed block).
   return text.replace(/<think>[\s\S]*?(<\/think>|$)/g, "").trim()
 }

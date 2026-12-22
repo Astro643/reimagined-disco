@@ -6,6 +6,7 @@ import { chatReply } from "../lib/replies.ts"
 import { uploadLimitBytes } from "../lib/upload-limits.ts"
 import { CONSOLE_PATH } from "./paths.ts"
 import { deviceChat } from "./lfm3.ts"
+import { deviceAgentRun } from "./device-agent.ts"
 
 const LABELS: Record<string, string> = {
   processing: "Running",
@@ -1040,6 +1041,34 @@ export const Console = clientEntry(import.meta.url, function Console(handle: Han
     scrollDown()
     ensureChatId()
     lastRunId = ""
+    // On-device first: LFM3 writes the turns in the browser and the server executes each
+    // shortlisted tool call against a real run row. Any miss falls back to the cloud runner.
+    if (!isGuest) {
+      const device = await deviceAgentRun(text, {
+        signal: handle.signal,
+        onRun: (id) => {
+          const ts = Date.now()
+          items = [...items, { id, prompt: text, ts, status: "processing", note: "", live: "Thinking on this device…", from: "chat" as const, chatId }].slice(-MAX_ITEMS)
+          lastRunId = id
+          save()
+          const started = items.find((entry) => entry.id === id)
+          if (started) watch(started)
+        },
+      })
+      if (device) {
+        // The run row is already completed; pull its formatted answer into the thread now
+        // instead of waiting for the stream's safety-net poll.
+        polledAt.set(device.runId, 0)
+        void poll()
+        chatBusy = false
+        if (!handle.signal.aborted) {
+          refresh()
+          scrollDown()
+          focusInput()
+        }
+        return
+      }
+    }
     const problem = await startGoal(text, "computer")
     pushAssistant(problem ?? "On it — I'll work on that in your computer and report back.", !problem, lastRunId)
     chatBusy = false
