@@ -49,6 +49,7 @@ export function Document(handle: Handle<DocumentProps>) {
           ))}
           <link rel="stylesheet" href="/modal.css" />
           <link rel="stylesheet" href="/console.css" />
+          <link rel="stylesheet" href="/studio.css" />
           <ImportMap value={importMap} />
           {preloads.map((preload) => (
             <link key={preload} rel="modulepreload" href={preload} />

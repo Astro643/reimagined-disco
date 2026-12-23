@@ -56,7 +56,7 @@ export function SettingsPage(handle: Handle<SettingsPageProps>) {
   return () => {
     const p = handle.props
     return (
-      <Layout>
+      <Layout plain>
         <div class="page st">
           <h1>{"Settings"}</h1>
           <p class="lead">{"Your account, your connected server, and your data."}</p>

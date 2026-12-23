@@ -1,0 +1,69 @@
+/* Studio theme: flat off-white, large regular-weight type, black pill buttons and hairline columns.
+   Black, white and grey only.
+   Loaded last; delete the <link> in document.tsx to drop it. */
+:root{
+  --line:#ececec;
+  --grey:#8a8a8a;
+  --accent:#191919; --accent-ink:#191919;
+}
+body{background:#fcfcfc}
+h1,h2,h3,.page h1,.auth-hero h1{font-weight:400}
+.btn,.btn-sm{border-radius:999px}
+
+/* ---------- Public pages: top bar and hairline frame ---------- */
+.topnav{position:sticky;top:0;z-index:30;display:flex;align-items:center;gap:40px;height:72px;
+  padding:0 max(24px,calc((100% - 1180px)/2));background:#fcfcfc}
+.topnav .brand{font-size:23px;font-weight:500;letter-spacing:-.035em}
+.topnav nav{display:flex;gap:30px;margin-right:auto;font-size:15px}
+.topnav nav a{text-decoration:none}
+.topnav nav a:hover{text-decoration:underline;text-underline-offset:4px}
+html{scroll-padding-top:92px}
+
+.content,.closer,.stage-foot{width:min(1180px,100% - 32px);margin-inline:auto;border-inline:1px solid var(--line)}
+.content{padding:96px 48px 0;max-width:none}
+.content .page h1{font-size:clamp(44px,5.6vw,72px);letter-spacing:-.04em}
+.content .lead{font-size:20px;color:var(--grey)}
+.content .prose{max-width:760px;padding-bottom:96px}
+.content .prose h2{border-top:1px solid var(--line);margin-top:56px;padding-top:40px;font-size:32px;font-weight:400;letter-spacing:-.03em}
+.content .toc{font:400 14px var(--sans);letter-spacing:0;text-transform:none}
+.content .toc a{border-radius:999px}
+.closer{order:2;padding:112px 24px;border-top:1px solid var(--line);text-align:center}
+.closer h2{font-size:clamp(40px,6vw,76px);line-height:1.12;letter-spacing:-.035em;margin-bottom:32px}
+.closer h2 span{display:block;color:var(--grey)}
+.closer .cta{justify-content:center}
+.stage-foot{order:3;max-width:none;margin-top:0;padding:40px 48px 56px}
+
+/* ---------- Console ---------- */
+.cx .cx-hero h1.cx-h1{margin:0 0 12px;font-weight:400;line-height:1.1;letter-spacing:-.035em;text-wrap:balance}
+.cx .cx-sub{margin:0 0 28px;font-size:17px;line-height:1.5;color:#7c7c7c;text-align:center}
+.cx{--cx-accent:#191919}
+.cx .cx-hero .cx-composer{max-width:none}
+.cx .cx-guest-card a,.content a:not(.btn){color:#191919}
+.cx .cx-hero .cx-box{background:#fff;border-color:#e4e4e4;border-radius:16px;box-shadow:0 2px 12px rgba(0,0,0,.04)}
+.cx .cx-hero .cx-guest-card{margin-top:16px}
+.cx .cx-hero .cx-guest-card h2{font-size:20px;letter-spacing:-.02em;margin:0 0 8px;text-align:left}
+.cx .cx-top-cta{border-radius:999px}
+@media (min-width:861px){
+  .cx .cx-side{background:#fcfcfc;border-right:1px solid var(--line)}
+  .cx .cx-main{margin:0;border:0;border-radius:0;background:#fcfcfc}
+  .cx .cx-hero{width:min(860px,100% - 64px);padding-top:10vh}
+  .cx .cx-hero h1.cx-h1{font-size:clamp(40px,4.2vw,56px)}
+  .cx .cx-sub{text-align:left;font-size:19px}
+}
+
+/* ---------- Sign in, sign up, password reset ---------- */
+.auth-hero{background:#fcfcfc}
+.auth-hero h1{font-size:clamp(52px,6vw,92px);line-height:1.04}
+.auth-hero p{color:var(--grey)}
+.auth-card{border-radius:0}
+.auth-card input{border-radius:12px}
+
+@media (max-width:860px){
+  .topnav{gap:16px;flex-wrap:wrap;height:auto;padding:14px 20px 0;position:static}
+  .topnav .brand{margin-right:auto}
+  .topnav nav{order:3;width:100%;gap:22px;padding:6px 0 12px;border-bottom:1px solid var(--line)}
+  .content,.closer,.stage-foot{width:100%;border-inline:0}
+  .content{padding:48px 20px 0}
+  .closer{padding:72px 20px}
+  .stage-foot{padding:32px 20px 48px}
+}

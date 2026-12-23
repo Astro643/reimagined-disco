@@ -1633,6 +1633,7 @@ export const Console = clientEntry(import.meta.url, function Console(handle: Han
         <div class="cx-hero">
           <div class="cx-mark">{ic(ICON.search)}</div>
           <h1 class="cx-h1">What do you want to know?</h1>
+          <p class="cx-sub">Ask a question and get an answer researched on the web.</p>
           {guestBlock() ?? composer()}
           {guestConsent()}
           {guestNote()}
@@ -1645,7 +1646,7 @@ export const Console = clientEntry(import.meta.url, function Console(handle: Han
       <div class="cx-hero">
         <div class="cx-mark">{ic(computer ? ICON.code : ICON.monitor)}</div>
         <h1 class="cx-h1">{computer ? "What should your computer do?" : "What should we work on?"}</h1>
-        {computer ? <p class="cx-lede">Runs code and works with files in a sandboxed computer — metered in compute credits.</p> : null}
+        <p class="cx-sub">{computer ? "Runs code and works with files in a sandboxed computer, metered in compute credits." : "Describe a goal and follow each step as the agent works."}</p>
         {composer()}
         {computer ? computerChips() : chips()}
         {setupCard()}

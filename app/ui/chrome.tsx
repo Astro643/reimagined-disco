@@ -4,6 +4,7 @@ import type { Handle, RemixNode } from "remix/component"
 import { inviteHref, supportHref, supportMail } from "../lib/site-config.ts"
 import { routes } from "../routes.ts"
 import { Console, type ConsoleViewer } from "./console.tsx"
+import { Logo } from "./logo.tsx"
 import { NavProgress } from "./nav-progress.tsx"
 import { CONSOLE_PATH } from "./paths.ts"
 
@@ -52,15 +53,29 @@ export interface LayoutProps {
   rail?: RemixNode
   /** Set by the home page: who is visiting, so the Console can open on the first paint instead of after a round trip. */
   viewer?: ConsoleViewer
+  /** Utility pages (settings) leave out the closing call to action. */
+  plain?: boolean
 }
 
 /** Left rail, tab nav, main content, and Console overlay, shared by every page. */
 export function Layout(handle: Handle<LayoutProps>) {
   return () => {
-    const { children, rail, viewer } = handle.props
+    const { children, rail, viewer, plain } = handle.props
     return (
       <>
         <a class="skip" href="#main">Skip to content</a>
+        <header class="topnav">
+          <a class="brand" href={CONSOLE_PATH} {...CONSOLE}>
+            <Logo />
+            Controller
+          </a>
+          <nav aria-label="Main">
+            <a href="/docs" {...PREFETCH}>Docs</a>
+            <a href="/about" {...PREFETCH}>About</a>
+            <a href="/announcements" {...PREFETCH}>Announcements</a>
+          </nav>
+          <a class="btn btn-primary btn-sm" href={CONSOLE_PATH} {...CONSOLE} title="Open Console (⌘K)">Open Console</a>
+        </header>
         <div class="shell">
           <aside class={rail ? "rail rail-hero" : "rail"}>
             <div class="rail-main">{rail}</div>
@@ -71,21 +86,23 @@ export function Layout(handle: Handle<LayoutProps>) {
           </aside>
           <div class="stage">
             <main id="main" class="content">{children}</main>
+            {plain ? null : (
+              <section class="closer" aria-labelledby="closer-h">
+                <h2 id="closer-h">
+                  <span>Hand it the goal.</span> Watch it get done.
+                </h2>
+                <div class="cta">
+                  <a class="btn btn-primary" href={CONSOLE_PATH} {...CONSOLE}>Open Console</a>
+                  <a class="btn" href="/docs" {...PREFETCH}>Read the docs</a>
+                </div>
+              </section>
+            )}
             <div class="stage-foot">
               <StatusFrame name="status-stage" />
               <FootLinks />
             </div>
           </div>
         </div>
-        {/* The way back to the Console now that the top nav is gone — a universal back arrow. data-open-console
-            makes it open the overlay in place; without scripts the href still lands on the Console page. */}
-        <a class="console-fab" href={CONSOLE_PATH} {...CONSOLE} aria-label="Back to Console" title="Back to Console (⌘K)">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d="M19 12H5" />
-            <path d="M12 19l-7-7 7-7" />
-          </svg>
-          <span>Console</span>
-        </a>
         <NavProgress />
         <Console viewer={viewer} />
       </>
