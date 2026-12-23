@@ -114,7 +114,7 @@ function authRedirect(path: string, headers?: Headers) {
 }
 
 // Device marker for workspace provisioning: set when /provision/done finishes, so a browser that
-// already downloaded the on-device models goes straight to the Console while a new device (no
+// already finished provisioning goes straight to the Console while a new device (no
 // cookie) sees the provisioning screen again. The goal_kv flag stays as the "has ever provisioned"
 // record that picks "setting up" vs "recovering" wording — it is per account, the cookie per device.
 const PV_COOKIE = "ctl_pv"
@@ -329,18 +329,6 @@ export default createController(routes, {
     },
     async agentApprove(context) {
       return serverActions.approveRun(context)
-    },
-    async deviceRun(context) {
-      return serverActions.deviceRun(context)
-    },
-    async deviceTool(context) {
-      return serverActions.deviceTool(context)
-    },
-    async deviceDone(context) {
-      return serverActions.deviceDone(context)
-    },
-    async deviceFail(context) {
-      return serverActions.deviceFail(context)
     },
     async consoleChat(context) {
       return serverActions.consoleChat(context)
@@ -789,8 +777,8 @@ export default createController(routes, {
       return redirect("/settings?n=unlinked", 303)
     },
     // "Recover workspace" replays provisioning on this device: clearing the cookie sends the
-    // next visit through /provision, which re-downloads the on-device model and lands back on
-    // the Console, where sessions re-sync from the server as usual.
+    // next visit through /provision and lands back on the Console, where sessions re-sync
+    // from the server as usual.
     async settingsRecover(context) {
       const user = await accountUser(context.request, "/settings")
       if (user instanceof Response) return user
@@ -956,7 +944,7 @@ export default createController(routes, {
         if (path !== CONSOLE_PATH) return redirect(path, 303)
         // First time here: the walkthrough comes before the Console. Finishing or skipping it ends the redirect.
         if (!(await isOnboarded(user.id))) return redirect("/welcome", 303)
-        // Workspace provisioning (model download etc.) runs once per device, between the
+        // Workspace provisioning runs once per device, between the
         // walkthrough and the Console. The cookie — not the account flag — is the device check,
         // so signing in on a new device runs it again.
         if (!hasPvCookie(context.request)) return redirect("/provision", 303)

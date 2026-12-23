@@ -113,7 +113,7 @@ export function SettingsPage(handle: Handle<SettingsPageProps>) {
             <section class="wl-card" aria-labelledby="st-workspace">
               <CardHead id="st-workspace" title="Workspace" index="03" />
               <p>
-                {"Recovering replays the first-run setup on this device: it downloads the on-device model again and re-syncs your sessions when it finishes."}
+                {"Recovering replays the first-run setup on this device and re-syncs your sessions when it finishes."}
               </p>
               <form method="post" action="/settings/recover" class="wl-inline">
                 <SubmitButton buttonClass="btn btn-sm" label="Recover workspace" pendingLabel="Starting…" />

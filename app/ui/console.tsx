@@ -5,8 +5,6 @@ import { api, reason, store } from "./client.ts"
 import { chatReply } from "../lib/replies.ts"
 import { uploadLimitBytes } from "../lib/upload-limits.ts"
 import { CONSOLE_PATH } from "./paths.ts"
-import { deviceChat, ensureLfm3 } from "./lfm3.ts"
-import { deviceAgentRun } from "./device-agent.ts"
 
 import {
   CHAT_ID_KEY, CHAT_KEY, CHAT_OWNER_KEY, CONSENT_KEY, DEBIT_LABELS, FINAL, GIVE_UP_MS,
@@ -21,7 +19,6 @@ import {
 } from "./console/shared.ts"
 import { AUTO_IDEAS, ICON, ic } from "./console/icons.tsx"
 import { createRuns } from "./console/runs.ts"
-import { createDictation, micSupported } from "./console/dictation.ts"
 import { createGuests } from "./console/guests.tsx"
 import { createViews, type ConsoleViewCtx } from "./console/views.tsx"
 
@@ -708,15 +705,6 @@ export const Console = clientEntry(import.meta.url, function Console(handle: Han
           return
         }
       }
-      // On-device first: LFM3 answers from the browser cache when it's there; any miss
-      // (not downloaded, no WebGPU, engine error) falls through to the cloud endpoint.
-      if (!isGuest) {
-        const deviceReply = await deviceChat(chatId || "main", text, history)
-        if (deviceReply) {
-          pushAssistant(deviceReply)
-          return
-        }
-      }
       const r = await api<{ reply?: string; task?: string | null; code?: string; guest?: { remaining?: number } }>("/api/controller/chat", {
         body: {
           message: text,
@@ -772,34 +760,6 @@ export const Console = clientEntry(import.meta.url, function Console(handle: Han
     scrollDown()
     ensureChatId()
     lastRunId = ""
-    // On-device first: LFM3 writes the turns in the browser and the server executes each
-    // shortlisted tool call against a real run row. Any miss falls back to the cloud runner.
-    if (!isGuest) {
-      const device = await deviceAgentRun(text, {
-        signal: handle.signal,
-        onRun: (id) => {
-          const ts = Date.now()
-          items = [...items, { id, prompt: text, ts, status: "processing", note: "", live: "Thinking on this device…", from: "chat" as const, chatId }].slice(-MAX_ITEMS)
-          lastRunId = id
-          save()
-          const started = items.find((entry) => entry.id === id)
-          if (started) watch(started)
-        },
-      })
-      if (device) {
-        // The run row is already completed; pull its formatted answer into the thread now
-        // instead of waiting for the stream's safety-net poll.
-        polledAt.set(device.runId, 0)
-        void poll()
-        chatBusy = false
-        if (!handle.signal.aborted) {
-          refresh()
-          scrollDown()
-          focusInput()
-        }
-        return
-      }
-    }
     const problem = await startGoal(text, "computer")
     pushAssistant(problem ?? "On it — I'll work on that in your computer and report back.", !problem, lastRunId)
     chatBusy = false
@@ -965,9 +925,7 @@ export const Console = clientEntry(import.meta.url, function Console(handle: Han
   })
   const { closeStream, watch, poll, streams, polledAt } = runs
 
-  // Dictation and guest cards — small feature modules; state stays here via accessors.
-  const dictation = createDictation({ signal: handle.signal, getDraft: draft, setDraft, say, refresh })
-  const { toggleDictation } = dictation
+  // Guest cards — small feature module; state stays here via accessors.
   const guests = createGuests({
     getConsent: () => consent,
     setConsent: (value) => {
@@ -1129,18 +1087,6 @@ export const Console = clientEntry(import.meta.url, function Console(handle: Han
     } catch {}
     loaded = true
     refresh()
-
-    // Warm the on-device engine in the background so the first message doesn't
-    // pay the multi-GB weight-streaming + shader-compile cost mid-conversation.
-    // ensureLfm3 resolves null quickly when the bundle isn't cached.
-    if (!isGuest) {
-      const warm = () => { void ensureLfm3() }
-      if ("requestIdleCallback" in window) {
-        requestIdleCallback(warm, { timeout: 15000 })
-      } else {
-        setTimeout(warm, 5000)
-      }
-    }
 
     // Everything opens in the Console: the home page shows it straight away.
     if (boot) begin()
@@ -1423,7 +1369,6 @@ export const Console = clientEntry(import.meta.url, function Console(handle: Han
           : o.auto
             ? "Or type what you want your automation to do"
             : "Ask or do anything…"
-    const mic = micSupported()
     return (
       <div class="cx-composer">
         <div class="cx-tray">
@@ -1556,11 +1501,6 @@ export const Console = clientEntry(import.meta.url, function Console(handle: Han
               </div>
               )}
               <div class="cx-tools-r">
-                {mic ? (
-                  <button class={dictation.isListening() ? "cx-mic on" : "cx-mic"} type="button" aria-label={dictation.isListening() ? "Stop voice input" : "Voice input"} aria-pressed={dictation.isListening() ? "true" : "false"} mix={on("click", toggleDictation)}>
-                    {ic(ICON.mic)}
-                  </button>
-                ) : null}
                 <button class="cx-send" type="submit" aria-label="Send message" title="Send" disabled={inputDisabled || !value}>
                   {ic(ICON.up)}
                 </button>

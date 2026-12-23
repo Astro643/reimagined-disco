@@ -45,8 +45,8 @@ export function unknownReferenceMessage(problems: UnknownReference[]): string {
 
 // ---- Name → ID resolution -----------------------------------------------------------------------------------
 //
-// Plans can come from the on-device model, which has never seen the server: it can only write the names the
-// person used ("#general", "admin", "@spammer"). Before a run starts, every Discord ID argument that is not
+// Plans come from the model, which writes the names the person used ("#general", "admin", "@spammer")
+// rather than server IDs. Before a run starts, every Discord ID argument that is not
 // already a snowflake is matched against the live server — exact name only, never a guess. Anything that does
 // not match exactly one channel, role or member becomes a question instead of a mid-run failure.
 

@@ -64,21 +64,17 @@ describe("capToStepBudget", () => {
 })
 
 describe("subagentQuotaOpen", () => {
-  it("is open only for full-access plans with the toggle on and per-run cap remaining", () => {
-    assert.equal(subagentQuotaOpen({ fullAccess: true, subagentsOff: false, used: 0 }), true)
-    assert.equal(subagentQuotaOpen({ fullAccess: true, subagentsOff: false, used: SUBAGENT_MAX_PER_RUN - 1 }), true)
-  })
-
-  it("closes for non-full-access plans (Free never reaches the daily counter)", () => {
-    assert.equal(subagentQuotaOpen({ fullAccess: false, subagentsOff: false, used: 0 }), false)
+  it("is open on every plan while the toggle is on and the per-run cap remains", () => {
+    assert.equal(subagentQuotaOpen({ subagentsOff: false, used: 0 }), true)
+    assert.equal(subagentQuotaOpen({ subagentsOff: false, used: SUBAGENT_MAX_PER_RUN - 1 }), true)
   })
 
   it("closes when the person switched Subagents off", () => {
-    assert.equal(subagentQuotaOpen({ fullAccess: true, subagentsOff: true, used: 0 }), false)
+    assert.equal(subagentQuotaOpen({ subagentsOff: true, used: 0 }), false)
   })
 
   it("closes once the per-run cap is spent", () => {
-    assert.equal(subagentQuotaOpen({ fullAccess: true, subagentsOff: false, used: SUBAGENT_MAX_PER_RUN }), false)
-    assert.equal(subagentQuotaOpen({ fullAccess: true, subagentsOff: false, used: SUBAGENT_MAX_PER_RUN + 3 }), false)
+    assert.equal(subagentQuotaOpen({ subagentsOff: false, used: SUBAGENT_MAX_PER_RUN }), false)
+    assert.equal(subagentQuotaOpen({ subagentsOff: false, used: SUBAGENT_MAX_PER_RUN + 3 }), false)
   })
 })

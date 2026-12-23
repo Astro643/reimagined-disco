@@ -1,13 +1,9 @@
 import { clientEntry, ref } from "remix/component"
 import type { Handle } from "remix/component"
 
-import { prefetchLfm3 } from "./ondevice.ts"
-
-// First-run provisioning on /provision: downloads the on-device model for real (LiteRT-LM,
-// see ondevice.ts) while the bar fills and the staged messages rotate, then submits the done
-// form which marks the device provisioned and opens the Console. The download's byte progress
-// drives the bar; the coding model trickles down in packs afterwards, off this screen. A failed
-// or unsupported download never blocks anyone — the cloud model covers until on-device lands.
+// First-run provisioning on /provision: a short staged screen while local caches warm (chat
+// history, sessions and drafts already live in localStorage — see console.tsx), then submits
+// the done form which marks the device provisioned and opens the Console.
 
 const STEP_ORDER = ["workspace", "model", "ready"] as const
 
@@ -60,14 +56,6 @@ const LATER_STAGES: Stage[] = [
   },
 ]
 
-// Set when a model download fails; the next provisioning run opens with a retry message.
-const MODEL_FAILED_KEY = "controller-model-failed"
-const RETRY_OPENING = {
-  title: "Trying to recover again",
-  text: "The last download didn't finish — picking up where it left off.",
-  count: "Retrying",
-}
-
 export interface ProvisionProps {
   email: string
   /** True when the account provisioned before — a new device recovers instead of setting up. */
@@ -103,34 +91,16 @@ export const Provision = clientEntry(import.meta.url, function Provision(handle:
   }
 
   handle.queueTask(() => {
-    const MIN_MS = 4000 // never flash by — a cached model still gets a beat of feedback
+    const MIN_MS = 2500 // a beat of feedback even when everything is already cached
     const startedAt = Date.now()
-    let retried = false
-    try {
-      retried = localStorage.getItem(MODEL_FAILED_KEY) === "1"
-    } catch {}
-    if (retried) {
-      opening = RETRY_OPENING
-      handle.update()
-    }
     factIndex = Math.floor(Math.random() * FACTS.length)
     lastFactAt = Date.now()
 
-    // The real download sets the target; the bar eases toward it so it never jumps. The last
-    // few percent are reserved for "ready" so finishing always shows the final stage.
-    void prefetchLfm3(
-      ({ loadedBytes, totalBytes }) => {
-        if (handle.signal.aborted) return
-        target = Math.min(96, 2 + (loadedBytes / totalBytes) * 94)
-      },
-      handle.signal,
-    ).then((ok) => {
-      try {
-        if (ok) localStorage.removeItem(MODEL_FAILED_KEY)
-        else localStorage.setItem(MODEL_FAILED_KEY, "1")
-      } catch {}
+    // No model download anymore — the agent runs server-side. The bar still fills so the
+    // staged screen reads as "getting ready"; local caches (chat, sessions) warm meanwhile.
+    setTimeout(() => {
       target = 100
-    })
+    }, 1800)
 
     const tick = () => {
       if (handle.signal.aborted) return
@@ -145,7 +115,7 @@ export const Provision = clientEntry(import.meta.url, function Provision(handle:
           setTimeout(() => form?.requestSubmit(), 900)
           return
         }
-        // During the model-download stage the hint slot rotates Controller facts.
+        // During the agent-setup stage the hint slot rotates Controller facts.
         if (stageIndex() === 1 && Date.now() - lastFactAt > 4500) {
           lastFactAt = Date.now()
           factIndex = (factIndex + 1) % FACTS.length
@@ -161,7 +131,7 @@ export const Provision = clientEntry(import.meta.url, function Provision(handle:
   return () => {
     const index = stageIndex()
     const stage = stages[index]
-    // During the model-download stage the hint slot rotates Controller facts.
+    // During the agent-setup stage the hint slot rotates Controller facts.
     const hint = index === 1 && !finished ? FACTS[factIndex] : stage.hint
     return (
       <main
@@ -192,8 +162,7 @@ export const Provision = clientEntry(import.meta.url, function Provision(handle:
               {stage.text}
             </p>
             {hint ? <p class="ob-hint" data-pv="hint" aria-live="polite">{hint}</p> : null}
-            {/* Submitted programmatically when provisioning finishes; there is no skip — the
-                download either completes or fails open to the cloud model. */}
+            {/* Submitted programmatically when provisioning finishes. */}
             <form
               id="provision-done"
               method="post"

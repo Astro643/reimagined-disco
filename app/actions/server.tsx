@@ -8,7 +8,7 @@ import { cleanMessages, validChatId } from "../lib/chat-history.ts"
 import { ping } from "../lib/store.ts"
 import { generateAgentPlan, MAX_PLAN_FILES, parseAgentPlanInput, parseToolsOff, safeUploadName, type AgentBlueprintPlan, type AgentPlan, type PlanFile } from "../lib/agent.ts"
 import { announceLink, discordConfigured, fetchBotGuild, inviteUrl, normalizeCode } from "../lib/discord.ts"
-import { PREMIUM_TOOLS, executeAgentTool, parseAgentToolCall, requiresApproval } from "../lib/agent-tools.ts"
+import { PREMIUM_TOOLS } from "../lib/agent-tools.ts"
 import { appsForPlanning, composioEnabled, composioScope } from "../lib/composio-config.ts"
 import { pickConnectors } from "../lib/connectors.ts"
 import { uploadLimitBytes } from "../lib/upload-limits.ts"
@@ -641,8 +641,8 @@ export async function agentExecute(context: { request: Request }) {
     )
   }
 
-  // Plans can come from the on-device model, which has never seen the server: its Discord arguments are the
-  // names the person typed ("#general", "@spammer"). Resolve them against the live guild and reject anything
+  // Plans come from the model, which writes the names the person typed ("#general", "@spammer")
+  // rather than server IDs. Resolve them against the live guild and reject anything
   // that matches nothing before a run starts, so a bad reference becomes a question, not a mid-run failure.
   let checkedPlan = plan
   if (plan.steps.some((step) => step.tool.startsWith("discord_"))) {
@@ -692,123 +692,6 @@ async function executeAgentBlueprint(actor: SessionUser | "agent", plan: AgentBl
   })
   if (!started.ok) return Response.json({ detail: started.detail }, { status: started.status })
   return Response.json({ command_id: started.run.id, status: "processing" })
-}
-
-// ---- On-device agent ----------------------------------------------------------------------------
-// The browser's LFM3 model writes plan/turn/final JSON itself; these endpoints give it a real
-// run row to work against — the same sandbox, egress policy, credits and result shape the
-// server-side runner produces — while every tool call still executes here. Approval-gated
-// tools are refused in-band so the Console can fall back to a cloud run for those tasks.
-
-const DEVICE_KIND = "device"
-const DEVICE_MAX_STEPS = 12
-
-interface DeviceState {
-  steps: { tool: string; label: string; ok: boolean; output: string }[]
-}
-
-function deviceState(run: RunRow): DeviceState {
-  const prior = (run.state ?? null) as Partial<DeviceState> | null
-  return { steps: Array.isArray(prior?.steps) ? prior.steps : [] }
-}
-
-async function deviceCtx(actor: SessionUser | "agent", runId: string) {
-  const userId = userIdOf(actor)
-  const kind = planKindOf(actor)
-  const link = actor === "agent" ? null : await discordLinkFor(userId).catch(() => null)
-  return {
-    runId,
-    free: kind === "free",
-    guildId: link?.guild_id ?? null,
-    userId,
-    plan: kind ?? "free",
-  }
-}
-
-export async function deviceRun(context: { request: Request }) {
-  const actor = await actorOrDeny(context.request)
-  if (actor instanceof Response) return actor
-  if (actor === "agent") return Response.json({ detail: "Device runs need a signed-in account." }, { status: 400 })
-  const body = await readJson(context.request)
-  const prompt = typeof body.prompt === "string" ? body.prompt.trim().slice(0, 5000) : ""
-  if (!prompt) return Response.json({ detail: "prompt is required" }, { status: 400 })
-  const kind = planKindOf(actor)
-  if (!kind) return Response.json({ detail: "A plan is required." }, { status: 403 })
-  const runId = crypto.randomUUID()
-  try {
-    await createRun(runId, userIdOf(actor), DEVICE_KIND, prompt, { device: true, prompt })
-    await saveRunState(runId, { steps: [] } satisfies DeviceState)
-    return Response.json({ run_id: runId, plan: kind })
-  } catch (error) {
-    console.error("device run start failed:", error)
-    return Response.json({ detail: "Could not start the run right now." }, { status: 503 })
-  }
-}
-
-export async function deviceTool(context: { request: Request }) {
-  const body = (await readJson(context.request).catch(() => ({}))) as Record<string, unknown>
-  const run = await ownedRun(context.request, String(body.run_id ?? ""))
-  if (run instanceof Response) return run
-  return deviceToolFor(run, body, context.request)
-}
-
-async function deviceToolFor(run: RunRow, body: Record<string, unknown>, request: Request) {
-  if (run.kind !== DEVICE_KIND || run.status !== "processing") {
-    return Response.json({ detail: "Run is not accepting tool calls." }, { status: 409 })
-  }
-  const call = parseAgentToolCall(body.call)
-  if (!call) return Response.json({ detail: "Invalid tool call." }, { status: 400 })
-  const actor = await actorOrDeny(request)
-  if (actor instanceof Response) return actor
-  const kind = planKindOf(actor)
-  if (kind === "free" && PREMIUM_TOOLS.has(call.tool)) {
-    return Response.json({ detail: "That tool needs a Trial plan.", code: "PREMIUM" }, { status: 403 })
-  }
-  const state = deviceState(run)
-  if (state.steps.length >= DEVICE_MAX_STEPS) {
-    return Response.json({ detail: "Step limit reached.", code: "STEP_LIMIT" }, { status: 429 })
-  }
-  const ctx = await deviceCtx(actor, run.id)
-  // Approval-gated calls can't pause a browser-driven loop: refuse them so the caller can
-  // hand the whole task to the cloud runner, which owns the approval flow.
-  if (requiresApproval(call.tool, call.arguments, { tainted: false, openNetwork: kind !== "free" })) {
-    return Response.json({ detail: "needs approval", code: "NEEDS_APPROVAL", label: call.label }, { status: 409 })
-  }
-  const result = await executeAgentTool(call, ctx)
-  state.steps.push({ tool: call.tool, label: call.label, ok: result.ok, output: result.output.slice(0, 6000) })
-  await saveRunState(run.id, state).catch(() => {})
-  return Response.json({ ok: result.ok, output: result.output.slice(0, 6000), steps: state.steps.length })
-}
-
-export async function deviceFail(context: { request: Request }) {
-  const body = (await readJson(context.request).catch(() => ({}))) as Record<string, unknown>
-  const run = await ownedRun(context.request, String(body.run_id ?? ""))
-  if (run instanceof Response) return run
-  if (run.kind !== DEVICE_KIND || run.status !== "processing") {
-    return Response.json({ detail: "Run is not open." }, { status: 409 })
-  }
-  await setRunStatus(run.id, "failed", { prompt: run.prompt, summary: "The on-device agent could not finish this task.", steps: deviceState(run).steps, answer: "" })
-  return Response.json({ ok: true })
-}
-
-export async function deviceDone(context: { request: Request }) {
-  const body = (await readJson(context.request).catch(() => ({}))) as Record<string, unknown>
-  const run = await ownedRun(context.request, String(body.run_id ?? ""))
-  if (run instanceof Response) return run
-  if (run.kind !== DEVICE_KIND || run.status !== "processing") {
-    return Response.json({ detail: "Run is not open." }, { status: 409 })
-  }
-  const answer = typeof body.answer === "string" ? body.answer.trim().slice(0, 20000) : ""
-  if (!answer) return Response.json({ detail: "answer is required" }, { status: 400 })
-  const state = deviceState(run)
-  const result = {
-    prompt: run.prompt,
-    summary: answer.slice(0, 200),
-    steps: state.steps.map((s) => ({ tool: s.tool, label: s.label, ok: s.ok, output: s.output })),
-    answer,
-  }
-  await setRunStatus(run.id, "completed", result)
-  return Response.json({ ok: true })
 }
 
 export async function getStatus(context: { request: Request; params: { id: string } }) {

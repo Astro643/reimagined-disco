@@ -23,7 +23,7 @@ import { DbSandboxGate } from "./gate-db.ts";
 type Command = Steel.Command;
 type CommandResult = Steel.CommandResult;
 
-export const MAX_TOOL_CALLS = 12;
+export const MAX_TOOL_CALLS = 16;
 export const MAX_TOOL_OUTPUT = 6000;
 
 export const TOOL_NAMES = [

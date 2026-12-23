@@ -57,28 +57,28 @@ Single Remix 3.5.0 app: marketing site + Console (Search, Computer, Automations,
   safe on multiple instances), rebuilds a fresh plan through the normal pipeline, and starts the
   run inside the daily cap. Max 20 per user; bearer-key actor cannot schedule. `schedules` is in
   `deleteAccountData`/`exportPersonalData`.
-- Subagents: chosen by the MODEL, never the runner. On full-access plans (Trial/operator) the
+- Subagents: chosen by the MODEL, never the runner. On every plan the
   turn prompt advertises a `{"type":"delegate","instruction":string}` turn (`DELEGATE_NOTE` in
   `agent.ts`): the model writes a self-contained research brief and the runner hands it to a nested
   helper loop (`app/lib/subagent.ts` `subagentDelegateBrief` + `runSubagentJob` in runner.ts) that
-  returns one summary as the step's result. Full-access + per-run (`SUBAGENT_MAX_PER_RUN`=2) and
+  returns one summary as the step's result. Per-run (`SUBAGENT_MAX_PER_RUN`=2) and
   per-day (`TRIAL_SUBAGENTS_PER_DAY`=20) caps are enforced runner-side — the daily counter is one
-  atomic `kvTryIncrement` upsert (goal_kv rows self-expire); quota/plan failures refuse
+  atomic `kvTryIncrement` upsert (goal_kv rows self-expire); quota failures refuse
   in-band and the parent continues. Helpers get `HELPER_TOOLS` = `PARALLEL_SAFE_TOOLS` +
   `sandbox_exec` + `sandbox_browse` (reads/inspection only — writes, sends, deletes,
-  `http_request`, `composio_execute` stay parent-only, so no approval can ever be needed inside);
-  depth 1 — a helper that emits `delegate` is refused in-band. Free plans never see the note, and
-  the runner refuses `delegate` turns on them anyway. Consecutive read-only plan steps and
+  `http_request`, `composio_execute` stay parent-only); premium helper tools still
+  follow the plan's tool guide, so Free helpers never see `sandbox_browse`.
+  depth 1 — a helper that emits `delegate` is refused in-band. The person's "subagents"
+  tool toggle and the daily quota are the only gates. Consecutive read-only plan steps and
   `{"type":"tools"}` bursts always run as parallel batches (`MAX_PARALLEL_CALLS`=4) — the runner
   never auto-delegates.
 - Agent pipeline (in-process, durable via Postgres): `app/lib/runner.ts`
   executes agent runs (multi-turn tool loop from `app/lib/agent.ts` +
-  `app/lib/agent-tools.ts`, max 12 steps). Runs live in the `runs` table;
+  `app/lib/agent-tools.ts`, max 24 steps). Runs live in the `runs` table;
   state/steps/pending approvals persist in `state`/`approval` jsonb, so
   `resumeRuns()` at boot continues interrupted work. Consecutive
   read-only research calls (plan steps and `"tools"` turn bursts) auto-batch up to
-  `MAX_PARALLEL_CALLS`=4; anything that can change state runs sequentially through the
-  approval path.
+  `MAX_PARALLEL_CALLS`=4; anything that can change state runs sequentially.
   Every `final` answer is checked by the critic (`critiqueRun` in `verify.ts`) — clean runs
   included, because the `unclear` verdict exists precisely for runs that guessed at an
   ambiguous request instead of asking. Verdicts: `pass` finishes as-is, `gap` retries with
@@ -99,8 +99,9 @@ Single Remix 3.5.0 app: marketing site + Console (Search, Computer, Automations,
   `PARALLEL_TASK_PROCESSOR`, default `base`; the result call blocks up to 240s). It is deliberately
   NOT in `PARALLEL_SAFE_TOOLS`/`HELPER_TOOLS`, so helpers never spawn multi-minute paid calls.
   Run memory (todos/scratchpad) is derived server-side in
-  `app/lib/run-memory.ts`, not by the model. Destructive Discord tools and every
-  `http_request` pause for approval (`awaiting_approval`, the pending approval and its token live in the `approval` jsonb).
+  `app/lib/run-memory.ts`, not by the model. Approvals are off
+  (`APPROVALS_ENABLED = false`), so destructive Discord tools and `http_request`
+  run without pausing; the `awaiting_approval` path stays for a possible re-enable.
 - Live progress (streaming): the runner publishes what a run is doing (`thinking`, `step_start`, `step_end`, `approval`,
   `resumed`, `done`) to an in-process feed (`app/lib/run-events.ts`, no database); `GET /api/controller/agent/stream/:id`
   (`streamRun` in `actions/server.tsx`) forwards it as Server-Sent Events: an immediate `snapshot` read from the run row,
@@ -162,20 +163,12 @@ Single Remix 3.5.0 app: marketing site + Console (Search, Computer, Automations,
   self-hosted llama-server endpoint on Modal (`MODAL_LLM_URL` + optional
   `MODAL_LLM_TIMEOUT_MS`). Plan, turn, subagent helper loops, critic and Console
   chat all go through it; there is no hosted-LLM fallback. All llama-server calls send
-  `response_format: json_object` unless `MODAL_LLM_JSON_MODE=off`. Request routing, fastest first:
-  1. `app/lib/intent.ts` — multi-class TF-IDF intent classifier (12 labels,
-     verified identical to its sklearn source). Confident Discord intents go
-     to `app/lib/fastlane.ts`, which builds the plan in code (slot grammars +
-     live guild entity resolution, ~5ms, no model call); anything ambiguous
-     returns null and falls through. `discord_other` and unplaceable clauses
-     get a ranked slot-grammar fallback (`parseDiscordOther`) before giving up.
-     Web-search prompts get the same treatment: `webSearchMultiPlan` (numbered
-     or comma-separated topic lists, e.g. "search for: (1) X, (2) Y") and
-     `webSearchPlan` (single query) in `fastlane.ts` emit `sandbox_web_search`
-     steps with no model call; ambiguous or action-mixed prompts fall through.
-  2. `modalGenerateJson` — the main model for everything the fast lane
-     can't parse. (`gate.ts`'s `discordScore()` still feeds trajectory
-     metadata only; the 350M specialist was removed.) Completed runs log
+  `response_format: json_object` unless `MODAL_LLM_JSON_MODE=off`. Every prompt goes
+  to the model — there is no deterministic fast lane anymore (the on-device agent was
+  removed; `app/lib/fastlane.ts` survives only for `fetchGuildEntities` and its unit
+  tests). `app/lib/intent.ts`'s classifier and `gate.ts`'s `discordScore()` still annotate
+  each plan with `intent`/`intentConfidence`/`gateScore` for trajectory metadata only —
+  they no longer route anything. Completed runs log
      one `[trajectory]` JSONL line (only when `LOG_TRAJECTORIES=1`; off by default because it
      writes prompts and tool outputs to process logs, which the privacy policy's 30-day deletion does not cover) (steps + answer + route/intent/gateScore +
      `backend` = `llmBackend()` (`modal`) — kept on trajectory rows so future
@@ -292,8 +285,7 @@ not query the database because Prisma Postgres bills per query).
   The in-memory `SandboxGate` (`lib/sandbox-gate.ts`) remains for tests.
 
 ## Future work (noted, not built)
-- Split `app/ui/console.tsx` (~2k lines) into smaller modules — repo health, deliberately AFTER the
-  on-device model work lands so the Console isn't refactored mid-migration.
+- Split `app/ui/console.tsx` (~2k lines) into smaller modules — repo health.
 - Sandbox tools possibly Trial-only (sandbox_exec/browse gated to full-access plans) — revisit
   if Free egress/exec abuse or cost becomes a problem; today Free gets exec with a 30s cap and
   registry-only egress.

@@ -10,8 +10,7 @@
     "typecheck": "tsc --noEmit",
     "test": "npm run test:remix && npm run test:node",
     "test:remix": "remix test --type server",
-    "test:node": "node --test \"tests/**/*.node-test.ts\"",
-    "prepare": "node scripts/copy-litert-wasm.mjs"
+    "test:node": "node --test \"tests/**/*.node-test.ts\""
   },
   "engines": {
     "node": ">=24.3.0"
@@ -19,7 +18,6 @@
   "dependencies": {
     "@better-auth/infra": "^0.4.31",
     "@composio/core": "^0.33.0",
-    "@litert-lm/core": "^0.21.0",
     "better-auth": "^1.7.27",
     "modal": "^0.11.2",
     "pg": "^8.23.1",

@@ -255,8 +255,8 @@ export function capToStepBudget<T>(calls: T[], stepsDone: number): { batch: T[];
 // The cheap, non-atomic half of the subagent quota: full-access plan, the "subagents" toggle not
 // off, and the per-run cap not yet spent. Checked before the daily counter is touched so a run
 // that cannot spawn helpers never burns a daily slot.
-export const subagentQuotaOpen = (opts: { fullAccess: boolean; subagentsOff: boolean; used: number }) =>
-  opts.fullAccess && !opts.subagentsOff && opts.used < SUBAGENT_MAX_PER_RUN
+export const subagentQuotaOpen = (opts: { subagentsOff: boolean; used: number }) =>
+  !opts.subagentsOff && opts.used < SUBAGENT_MAX_PER_RUN
 
 function pushToolExchange(state: AgentState, call: AgentToolCall, result: AgentToolResult) {
   state.messages.push({ role: "assistant", content: JSON.stringify({ type: "tool", call }) })
@@ -442,7 +442,7 @@ async function runAgent(runId: string) {
   // "delegate" turn hands a self-contained research brief to a nested read-only loop. The runner
   // never auto-delegates; read-only clusters always run as parallel batches instead.
   const subagentQuota = async (): Promise<boolean> => {
-    if (!subagentQuotaOpen({ fullAccess: fullAccess(), subagentsOff: off.has("subagents"), used: state.subagentsUsed ?? 0 })) return false
+    if (!subagentQuotaOpen({ subagentsOff: off.has("subagents"), used: state.subagentsUsed ?? 0 })) return false
     // Atomic daily counter — concurrent runs cannot both pass the check, and the row expires.
     // Fail-closed: a counter error means no helper, never an unbounded one.
     return kvTryIncrement(subagentDailyKey(run.user_id), SUBAGENT_DAILY_LIMIT, 2 * 24 * 60 * 60).catch(() => false)
@@ -616,7 +616,7 @@ async function runAgent(runId: string) {
         call = cluster[0]
       }
       if (!call) {
-        // A self-contained plan (e.g. written on-device) can carry its own closing answer. Use it only when
+        // A self-contained plan can carry its own closing answer. Use it only when
         // every step succeeded — the answer was written before execution, so a failed step means the model
         // must look at what actually happened instead of repeating a claim that may be false.
         if (plan.answer && state.steps.every((step) => step.ok)) {
@@ -638,7 +638,7 @@ async function runAgent(runId: string) {
             plan: fullAccess() ? "full" : "free",
             apps,
             memory: { todos: state.todos ?? null, scratchpad: state.scratchpad ?? "" },
-            delegate: fullAccess(),
+            delegate: true,
             off: plan.off,
             files: plan.files,
             credits,
@@ -669,16 +669,15 @@ async function runAgent(runId: string) {
           continue
         }
         if (turn.type === "delegate") {
-          // Model-initiated helper: the model chose it, the run is full-access
-          // (trial/operator), and helper quota remains — those are the three
-          // gates. A refused or failed helper is reported in-band so the model
+          // Model-initiated helper: the model chose it and helper quota remains —
+          // those are the two gates. A refused or failed helper is reported in-band so the model
           // can just do the work itself.
           const helper: AgentToolCall = {
             tool: "agent_subagent" as AgentToolCall["tool"],
             label: `Subagent: ${turn.instruction.slice(0, 80)}`,
             arguments: { task: subagentDelegateBrief(plan.prompt, turn.instruction) },
           }
-          if (fullAccess() && (await subagentQuota())) {
+          if (await subagentQuota()) {
             state.subagentsUsed = (state.subagentsUsed ?? 0) + 1
             state.current = { call: helper, phase: "running" }
             await saveRunState(runId, state)
@@ -694,7 +693,7 @@ async function runAgent(runId: string) {
           } else {
             pushDelegateExchange(state, turn.instruction, helper, {
               ok: false,
-              output: "Subagents are not available for this run (full-access plan and helper quota required). Do the research yourself with the read-only tools.",
+              output: "Subagents are not available for this run (helper quota or the subagents toggle). Do the research yourself with the read-only tools.",
             })
             await saveRunState(runId, state)
           }

@@ -1,7 +1,7 @@
 import { discordScore } from "./gate.ts";
 import { classifyIntent } from "./intent.ts";
 import { findUnknownReferences, unknownReferenceMessage } from "./plan-check.ts";
-import { FASTLANE_INTENTS, HAS_CONJUNCTION, fastLanePlan, hasDiscordCue, discordIntentSignal, webSearchMultiPlan, webSearchPlan, type GuildEntities } from "./fastlane.ts";
+import { type GuildEntities } from "./fastlane.ts";
 import { modalGenerateJson, modalGenerateAgentTurn, modalLlmEnabled, parseAgentTags, type AgentChatTurn } from "./modal-llm.ts"
 import { debitCredits } from "./credits.ts";
 import { knowledgeFacts } from "./knowledge.ts";
@@ -15,7 +15,7 @@ import { safeUploadName } from "./run-output.ts";
 
 export { safeUploadName } from "./run-output.ts";
 
-export const MAX_AGENT_TURNS = 12;
+export const MAX_AGENT_TURNS = 24;
 
 export type AgentRoute = "fastlane" | "main";
 
@@ -396,35 +396,10 @@ export async function generateAgentPlan(
   },
 ): Promise<AgentPlan | AgentBlueprintPlan | { type: "answer"; answer: string }> {
   if (!prompt.trim() || prompt.length > 5000) throw new Error("prompt must be between 1 and 5000 characters");
-  // Deterministic fast lane first: prompts that look Discord-ish (explicit
-  // cues, a fastlane-ish classification, or a conjunction to split) get a
-  // slot-grammar attempt — the grammars self-validate, so a wrong or unsure
-  // classifier label no longer locks them out. No model call, no
-  // hallucinated IDs.
+  // Every prompt goes to the model — there is no deterministic fast lane. The intent
+  // classifier and Discord gate score still annotate the plan for trajectory metadata only.
   const intent = classifyIntent(prompt);
   const gateScore = discordScore(prompt);
-  const fastlaneCandidate =
-    hasDiscordCue(prompt) ||
-    HAS_CONJUNCTION.test(prompt) ||
-    FASTLANE_INTENTS.has(intent.label) ||
-    intent.label === "discord_other" ||
-    discordIntentSignal(intent) >= 0.05;
-  if (fastlaneCandidate && opts?.guildEntities) {
-    const fast = await fastLanePlan(prompt, intent, await opts.guildEntities());
-    if (fast) {
-      console.info(`[agent] route=fastlane intent=${intent.label} conf=${intent.confidence.toFixed(2)} steps=${fast.steps.length}`);
-      return { ...fast, route: "fastlane", intent: intent.label, intentConfidence: intent.confidence, gateScore };
-    }
-  }
-  // Web search needs no Discord server, so it gets its deterministic shot
-  // even when the guild fast lane above was skipped. Multi-topic lists are
-  // tried first — they're the bigger call savings.
-  const search = opts?.off?.includes("web_search") ? null : (webSearchMultiPlan(prompt, intent) ?? webSearchPlan(prompt, intent));
-  if (search) {
-    const steps = search.type === "plan" ? search.steps.length : 0;
-    console.info(`[agent] route=fastlane intent=${intent.label} conf=${intent.confidence.toFixed(2)} steps=${steps} (web_search)`);
-    return { ...search, route: "fastlane", intent: intent.label, intentConfidence: intent.confidence, gateScore };
-  }
   const request = JSON.stringify({ prompt });
   let system =
     agentPlanSystem(
