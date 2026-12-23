@@ -64,10 +64,10 @@ Single Remix 3.5.0 app: marketing site + Console (Search, Computer, Automations,
   returns one summary as the step's result. Per-run (`SUBAGENT_MAX_PER_RUN`=2) and
   per-day (`TRIAL_SUBAGENTS_PER_DAY`=20) caps are enforced runner-side — the daily counter is one
   atomic `kvTryIncrement` upsert (goal_kv rows self-expire); quota failures refuse
-  in-band and the parent continues. Helpers get `HELPER_TOOLS` = `PARALLEL_SAFE_TOOLS` +
-  `sandbox_exec` + `sandbox_browse` (reads/inspection only — writes, sends, deletes,
-  `http_request`, `composio_execute` stay parent-only); premium helper tools still
-  follow the plan's tool guide, so Free helpers never see `sandbox_browse`.
+  in-band and the parent continues. Helpers inherit the run's plan and tool toggles and may use
+  the same tools the parent has — reads, writes, sends and deletes — scoped to what the
+  delegate brief asks for (the brief is the contract). Helpers still get `HELPER_TOOLS`-style
+  premium gating through `execute()` (Free helpers never see `sandbox_browse`),
   depth 1 — a helper that emits `delegate` is refused in-band. The person's "subagents"
   tool toggle and the daily quota are the only gates. Consecutive read-only plan steps and
   `{"type":"tools"}` bursts always run as parallel batches (`MAX_PARALLEL_CALLS`=4) — the runner

@@ -22,7 +22,6 @@ import { registerRunBridge, unregisterRunBridge } from "./run-bridge.ts"
 import { emitRunEvent } from "./run-events.ts"
 import { appsForPlanning } from "./composio-config.ts"
 import {
-  isHelperTool,
   SUBAGENT_DAILY_LIMIT,
   SUBAGENT_MAX_PER_RUN,
   SUBAGENT_MAX_TURNS,
@@ -448,9 +447,10 @@ async function runAgent(runId: string) {
     return kvTryIncrement(subagentDailyKey(run.user_id), SUBAGENT_DAILY_LIMIT, 2 * 24 * 60 * 60).catch(() => false)
   }
 
-  // One helper job: its own message context and turn loop, restricted to read-only tools (which can
-  // never need approval), returning a findings summary. Any failure degrades to ok:false and the
-  // caller falls back or reports it — delegation can never lose the work.
+  // One helper job: its own message context and turn loop. The helper may use the run's
+  // full toolset (plan, toggles and premium checks all apply inside execute) — the brief
+  // scopes what it should do. Depth 1: a helper cannot spawn helpers. Any failure degrades
+  // to ok:false and the caller reports it — delegation can never lose the work.
   const runSubagentJob = async (
     brief: string,
   ): Promise<{ ok: boolean; output: string; tainted: boolean; cancelled?: boolean }> => {
@@ -499,24 +499,14 @@ async function runAgent(runId: string) {
         continue
       }
       const wanted = agentTurn.type === "tools" ? agentTurn.calls : [agentTurn.call]
-      // Helpers may read and use the sandbox, but never write: anything else is
-      // refused in-band (recorded like a failed call, so the message history
-      // stays in the assistant→tool shape the model was trained on) and it continues.
-      const allowed = wanted.filter((entry) => isHelperTool(entry.tool))
-      if (allowed.length) {
-        const results = await Promise.all(allowed.map((entry) => execute(entry)))
-        allowed.forEach((entry, index) => {
-          if (taintsRun(entry.tool)) tainted = true
-          pushToolExchange(inner, entry, results[index])
-        })
-      }
+      // Helpers get the run's full toolset — the brief decides whether the job is
+      // research-only or includes writes, sends or deletes. Calls run sequentially so
+      // ordering is preserved; execute() still enforces plan, toggles and premium rules.
       for (const entry of wanted) {
-        if (!isHelperTool(entry.tool)) {
-          pushToolExchange(inner, entry, {
-            ok: false,
-            output: "Subagents can only research and inspect (no writes or sends) — this call was refused.",
-          })
-        }
+        if (await isCancelled(runId)) return { ok: false, output: "Cancelled by the user.", tainted, cancelled: true }
+        const result = await execute(entry)
+        if (taintsRun(entry.tool, approvalContext())) tainted = true
+        pushToolExchange(inner, entry, result)
       }
     }
     // No final answer within the turn budget: hand back a mechanical digest of what the helper saw
