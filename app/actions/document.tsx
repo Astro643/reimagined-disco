@@ -10,7 +10,7 @@ export interface DocumentProps {
 }
 
 const FONTS =
-  "https://fonts.googleapis.com/css2?family=Geist:wght@300..700&family=Geist+Mono:wght@400..600&family=Newsreader:opsz,wght@6..72,300..600&display=swap"
+  "https://fonts.googleapis.com/css2?family=Geist:wght@300..700&family=Geist+Mono:wght@400..600&display=swap"
 
 const FAVICON =
   "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M2.5 5h19L12 20.5z' fill='%231b7f87'/%3E%3C/svg%3E"
@@ -25,7 +25,7 @@ export function Document(handle: Handle<DocumentProps>) {
         <head>
           <meta charSet="utf-8" />
           <meta name="viewport" content="width=device-width,initial-scale=1" />
-          <meta name="theme-color" content="#FCFCF9" />
+          <meta name="theme-color" content="#fcfcfc" />
           <title>{meta.title}</title>
           <meta property="og:title" content={meta.title} />
           <meta property="og:type" content="website" />

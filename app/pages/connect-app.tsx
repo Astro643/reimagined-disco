@@ -28,9 +28,9 @@ export function ConnectAppPage(handle: Handle<ConnectAppPageProps>) {
             Controller
           </a>
           <h1>
-            {"THE FUTURE"}
+            {"The future"}
             <br />
-            {"OF AGENTS"}
+            {"of agents"}
           </h1>
           <p>{"Describe a goal in plain language. An agent audits it, plans it, and runs it — while you watch every step."}</p>
         </section>

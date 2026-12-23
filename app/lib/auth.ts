@@ -35,7 +35,7 @@ export const auth = betterAuth({
           bodyHtml: `<p style="margin:0 0 6px;font-size:15px;color:#333;">Hi ${escapeHtml(user.name || "there")},</p>
             <p style="margin:0 0 4px;font-size:15px;color:#333;">We got a request to reset the password on your Controller account. The link works once and expires in 1 hour.</p>
             ${mailButton(url, "Reset password")}
-            <p style="margin:14px 0 0;font-size:13px;color:#777;">Button not working? Paste this into your browser:<br><a href="${escapeHtml(url)}" style="color:#1b7f87;word-break:break-all;">${escapeHtml(url)}</a></p>`,
+            <p style="margin:14px 0 0;font-size:13px;color:#777;">Button not working? Paste this into your browser:<br><a href="${escapeHtml(url)}" style="color:#2f6fed;word-break:break-all;">${escapeHtml(url)}</a></p>`,
           footer: "If you didn't request a reset, ignore this email — your password stays the same.",
         }),
       })
@@ -54,7 +54,7 @@ export const auth = betterAuth({
           bodyHtml: `<p style="margin:0 0 6px;font-size:15px;color:#333;">Hi ${escapeHtml(user.name || "there")},</p>
             <p style="margin:0 0 4px;font-size:15px;color:#333;">Confirm this address to unlock your Controller Console — agents that research, build and deliver.</p>
             ${mailButton(url, "Verify email")}
-            <p style="margin:14px 0 0;font-size:13px;color:#777;">Button not working? Paste this into your browser:<br><a href="${escapeHtml(url)}" style="color:#1b7f87;word-break:break-all;">${escapeHtml(url)}</a></p>`,
+            <p style="margin:14px 0 0;font-size:13px;color:#777;">Button not working? Paste this into your browser:<br><a href="${escapeHtml(url)}" style="color:#2f6fed;word-break:break-all;">${escapeHtml(url)}</a></p>`,
           footer: "If you didn't create a Controller account, ignore this email.",
         }),
       })

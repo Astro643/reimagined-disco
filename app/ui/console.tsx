@@ -1576,8 +1576,8 @@ export const Console = clientEntry(import.meta.url, function Console(handle: Han
           <span class="cx-ring">
             {done} / {steps.length}
             <svg viewBox="0 0 20 20" aria-hidden="true">
-              <circle cx="10" cy="10" r="8" fill="none" stroke="#dfe3e3" stroke-width="3" />
-              <circle cx="10" cy="10" r="8" fill="none" stroke="#1b7f87" stroke-width="3" stroke-linecap="round" stroke-dasharray={`${(circ * done) / steps.length} ${circ}`} />
+              <circle cx="10" cy="10" r="8" fill="none" stroke="#e6e6e6" stroke-width="3" />
+              <circle cx="10" cy="10" r="8" fill="none" stroke="#2f6fed" stroke-width="3" stroke-linecap="round" stroke-dasharray={`${(circ * done) / steps.length} ${circ}`} />
             </svg>
           </span>
         </div>
