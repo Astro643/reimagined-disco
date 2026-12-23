@@ -14,6 +14,15 @@ import type { Conversation } from "@litert-lm/core"
 
 import { LFM3_MODEL, ondeviceModelCached } from "./ondevice.ts"
 
+// LiteRT's WASM build console.warns once per streamed weight tensor during
+// engine load (hundreds of "maybe_bind_data: External weight not found"
+// lines). They're informational noise — drop just those, keep real warnings.
+const _consoleWarn = console.warn
+console.warn = (...args: unknown[]) => {
+  if (typeof args[0] === "string" && args[0].includes("maybe_bind_data")) return
+  _consoleWarn(...args)
+}
+
 type LfmEngine = Awaited<ReturnType<typeof Engine.create>>
 
 // WASM binaries come from jsDelivr — the package's own DEFAULT_WASM_PATH.

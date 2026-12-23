@@ -5,7 +5,7 @@ import { api, reason, store } from "./client.ts"
 import { chatReply } from "../lib/replies.ts"
 import { uploadLimitBytes } from "../lib/upload-limits.ts"
 import { CONSOLE_PATH } from "./paths.ts"
-import { deviceChat } from "./lfm3.ts"
+import { deviceChat, ensureLfm3 } from "./lfm3.ts"
 import { deviceAgentRun } from "./device-agent.ts"
 
 import {
@@ -1099,6 +1099,18 @@ export const Console = clientEntry(import.meta.url, function Console(handle: Han
     setTimeout(() => scrollToSession(session.id), 40)
     watch(item)
     void poll()
+  }
+
+  // Warm the on-device engine in the background so the first message doesn't
+  // pay the multi-GB weight-streaming + shader-compile cost mid-conversation.
+  // ensureLfm3 resolves null quickly when the bundle isn't cached.
+  if (!isGuest) {
+    const warm = () => { void ensureLfm3() }
+    if ("requestIdleCallback" in window) {
+      requestIdleCallback(warm, { timeout: 15000 })
+    } else {
+      setTimeout(warm, 5000)
+    }
   }
 
   handle.queueTask(() => {
