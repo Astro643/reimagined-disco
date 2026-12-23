@@ -1101,18 +1101,6 @@ export const Console = clientEntry(import.meta.url, function Console(handle: Han
     void poll()
   }
 
-  // Warm the on-device engine in the background so the first message doesn't
-  // pay the multi-GB weight-streaming + shader-compile cost mid-conversation.
-  // ensureLfm3 resolves null quickly when the bundle isn't cached.
-  if (!isGuest) {
-    const warm = () => { void ensureLfm3() }
-    if ("requestIdleCallback" in window) {
-      requestIdleCallback(warm, { timeout: 15000 })
-    } else {
-      setTimeout(warm, 5000)
-    }
-  }
-
   handle.queueTask(() => {
     items = store.load<OpItem>(STORE_KEY).filter((item) => item && typeof item.id === "string" && typeof item.prompt === "string")
     const loadLog = (key: string) =>
@@ -1141,6 +1129,19 @@ export const Console = clientEntry(import.meta.url, function Console(handle: Han
     } catch {}
     loaded = true
     refresh()
+
+    // Warm the on-device engine in the background so the first message doesn't
+    // pay the multi-GB weight-streaming + shader-compile cost mid-conversation.
+    // ensureLfm3 resolves null quickly when the bundle isn't cached.
+    if (!isGuest) {
+      const warm = () => { void ensureLfm3() }
+      if ("requestIdleCallback" in window) {
+        requestIdleCallback(warm, { timeout: 15000 })
+      } else {
+        setTimeout(warm, 5000)
+      }
+    }
+
     // Everything opens in the Console: the home page shows it straight away.
     if (boot) begin()
     else if (location.pathname === "/") open()
