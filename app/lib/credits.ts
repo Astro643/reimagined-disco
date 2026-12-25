@@ -1,4 +1,4 @@
-// Compute credits: every paid tool and model call debits the person's ledger (credit_ledger, one negative
+// AI credits: every paid tool and model call debits the person's ledger (credit_ledger, one negative
 // 'debit' row per charge). Grants are NOT ledger rows — they are computed constants per plan per cycle, anchored
 // per user in credit_anchor, so crossing a weekly or monthly boundary simply resets the sums. Manual corrections
 // can be written as 'adjust' rows (either sign); 'grant' rows are accepted by the schema but nothing writes them.
@@ -135,7 +135,7 @@ export interface DebitResult {
   detail?: string
 }
 
-const OUT_OF_CREDITS = "compute credits are used up for this cycle"
+const OUT_OF_CREDITS = "AI credits are used up for this cycle"
 
 // Charges `cents` against both the weekly and the monthly allowance. The check and the insert happen in one
 // transaction under a per-person advisory lock, so two concurrent calls cannot both spend the last cents.

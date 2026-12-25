@@ -29,7 +29,7 @@ export function AboutPage() {
         </p>
         <p>
           Controller is that. <strong>Computer</strong> is the heart of it: a sandboxed machine you give tasks to,
-          metered in compute credits so you always see what a task costs. Search covers questions and quick actions,
+          metered in AI credits so you always see what a task costs. Search covers questions and quick actions,
           Automations run work on a schedule, and connected apps — including Discord, for the servers you link — are
           tools the agent can use along the way.
         </p>
@@ -49,7 +49,7 @@ export function AboutPage() {
           </li>
           <li>
             <b>Checked and capped.</b> Tool inputs are validated before they are sent, connected services only act on
-            what you linked, and a run is limited to 12 steps plus its compute-credit balance.
+            what you linked, and a run is limited to 12 steps plus its AI-credit balance.
           </li>
           <li>
             <b>Isolated by default.</b> Shell commands run in a sandbox made for one request and removed when it ends.

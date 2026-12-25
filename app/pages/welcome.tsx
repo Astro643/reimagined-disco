@@ -242,7 +242,7 @@ export function WelcomePage(handle: Handle<WelcomePageProps>) {
               data-tour-step="finish"
               data-tour-final=""
               data-tour-title="You're ready"
-              data-tour-text="Open the Console and describe what you want done — Search answers and starts work, and Computer (the switch under the message box) runs tasks on a sandboxed machine, metered in compute credits."
+              data-tour-text="Open the Console and describe what you want done — Search answers and starts work, and Computer (the switch under the message box) runs tasks on a sandboxed machine, metered in AI credits."
             >
               <span class="ob-done" aria-hidden="true">{"✓"}</span>
               <p class="ob-lead">{"Try this first"}</p>

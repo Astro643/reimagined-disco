@@ -108,7 +108,7 @@ export const Console = clientEntry(import.meta.url, function Console(handle: Han
   const requestedConnectors = new Set<string>()
   let attachments: Attachment[] = []
   let uploading = 0
-  // Compute-credit balances for the Usage pill; refetched while runs are live so the numbers tick down.
+  // AI-credit balances for the Usage pill; refetched while runs are live so the numbers tick down.
   let credits: CreditInfo | null = null
   let creditsAt = 0
   let fileInput: HTMLInputElement | undefined
@@ -664,11 +664,11 @@ export const Console = clientEntry(import.meta.url, function Console(handle: Han
     if (plan && !problem) problem = await executePlan(plan, prompt, origin)
     busy = false
     if (!handle.signal.aborted) {
-      const estimate = plan?.estimate_cents ? ` — about ${centsMoney(plan.estimate_cents)} of compute credits` : ""
+      const estimate = plan?.estimate_cents ? ` — about ${centsMoney(plan.estimate_cents)} of AI credits` : ""
       // Computer answers in the thread, so only Automations (has no thread) reports under the box; chat and
       // Computer runs get the estimate as a thread note instead.
       if (origin === "task" && (problem || plan)) say(problem ?? `Started${estimate}.`, Boolean(problem))
-      else if (!problem && plan?.estimate_cents && origin !== "task") pushAssistant(`Started — about ${centsMoney(plan.estimate_cents)} of compute credits.`)
+      else if (!problem && plan?.estimate_cents && origin !== "task") pushAssistant(`Started — about ${centsMoney(plan.estimate_cents)} of AI credits.`)
       refresh()
       if (origin === "task" && problem) focusInput()
     }
@@ -1646,7 +1646,7 @@ export const Console = clientEntry(import.meta.url, function Console(handle: Han
       <div class="cx-hero">
         <div class="cx-mark">{ic(computer ? ICON.code : ICON.monitor)}</div>
         <h1 class="cx-h1">{computer ? "What should your computer do?" : "What should we work on?"}</h1>
-        <p class="cx-sub">{computer ? "Runs code and works with files in a sandboxed computer, metered in compute credits." : "Describe a goal and follow each step as the agent works."}</p>
+        <p class="cx-sub">{computer ? "Runs code and works with files in a sandboxed computer, metered in AI credits." : "Describe a goal and follow each step as the agent works."}</p>
         {composer()}
         {computer ? computerChips() : chips()}
         {setupCard()}
@@ -2185,7 +2185,7 @@ export const Console = clientEntry(import.meta.url, function Console(handle: Han
             </div>
             {popup === "usage" ? (
               <div class="cx-pop top-right" data-pop="" role="dialog" aria-label="Usage">
-                <h4>Compute credits</h4>
+                <h4>AI credits</h4>
                 <p class="cx-pop-note">Every action counts against both caps — you can spend at most the weekly amount in a week and the monthly amount in a month.</p>
                 {credits ? (
                   <>

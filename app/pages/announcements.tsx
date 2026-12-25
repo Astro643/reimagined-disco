@@ -38,13 +38,13 @@ export function AnnouncementsPage() {
         </p>
 
         <h2>
-          Introducing Computer and compute credits <span class="ann-tag">Live</span>
+          Introducing Computer and AI credits <span class="ann-tag">Live</span>
         </h2>
         <p class="updated">December 2026</p>
         <p>
           The Console's two modes are now <strong>Search</strong>, a conversation that can also start work, and{" "}
           <strong>Computer</strong>, where you give a task to a sandboxed machine: shell commands, a headless browser,
-          research and connected apps. Every action is metered in <strong>compute credits</strong> denominated in
+          research and connected apps. Every action is metered in <strong>AI credits</strong> denominated in
           dollars, and every plan includes a weekly and monthly allowance — Trial includes more — so you can see
           exactly what a task costs before it runs in the Usage panel. Teammates has been retired; Computer takes its
           place.
@@ -185,7 +185,7 @@ export function AnnouncementsPage() {
         <p class="updated">November 2026</p>
         <p>
           Trial is full access for 30 days; Free keeps the core toolsets with a restricted sandbox. Every run is
-          capped in steps, and usage is metered in compute credits — Free refills $2.50 a week and $10 a month, Trial
+          capped in steps, and usage is metered in AI credits — Free refills $2.50 a week and $10 a month, Trial
           refills more. See the Computer announcement above for details.
         </p>
 
