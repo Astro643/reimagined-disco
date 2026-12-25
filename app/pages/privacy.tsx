@@ -67,7 +67,7 @@ export function PrivacyPage() {
           </li>
           <li>
             <b>Schedules.</b> If you create a scheduled run, we store its prompt, cadence, time zone and next-run time
-            with your account so it can run on schedule.
+            with your account so it can run on schedule. We also store launch receipts with the trigger, time, outcome, a brief failure note when available, and a link to the run.
           </li>
           <li>
             <b>Console conversations.</b> Messages you send in Search are used to write a reply, and to
@@ -182,7 +182,7 @@ export function PrivacyPage() {
             Attached files are deleted from upload storage when their run finishes, or after two hours if they have not
             been used. Copies in a run's sandbox are removed when the sandbox ends.
           </li>
-          <li>Schedules remain until you delete them or delete your account.</li>
+          <li>Schedules remain until you delete them or delete your account. Automation launch receipts are removed during periodic cleanup after 30 days, or when the automation or account is deleted. Clearing history hides finished launch history and removes its notes, but keeps bounded receipts to prevent a retried request from launching twice; active work stays visible.</li>
           <li>Signup-counter HMACs are removed by an hourly cleanup after they are 24 hours old (within about 25 hours).</li>
           <li>Your account details are kept until you delete your account, which you can do yourself in Settings.</li>
           <li>
@@ -215,7 +215,7 @@ export function PrivacyPage() {
         <h2>Your choices</h2>
         <p>
           Settings exports account details, your Discord connection and schedules, plus up to 1,000 recent records
-          each for runs, saved conversations, credit activity, uploads and generated files, and connected-app names when
+          each for runs, saved conversations, automation launch receipts, credit activity, uploads and generated files, and connected-app names when
           available. Run records include prompts, plans and results, not a complete step log. You can also download generated files from the Console, delete
           your request history and its generated files, disconnect your Discord server and connected apps, and delete
           your account. Deleting your account removes your account details, request history, generated files, schedules,

@@ -698,3 +698,26 @@ button.cx-art{width:100%;font:inherit;text-align:left;cursor:pointer;color:inher
   .cx .cx-nav-item svg{display:block;width:18px;height:18px}
   .cx .cx-nav-item{display:flex;align-items:center;gap:10px}
 }
+
+/* Workspace search and compact automation controls. */
+.cx-workspace-results { display: grid; gap: 8px; margin: 20px 0; }
+.cx-workspace-result { display: grid; gap: 7px; width: 100%; text-align: left; background: var(--cx-canvas, #fcfcf9); color: inherit; border: 1px solid #e4e7e5; border-radius: 12px; padding: 16px; cursor: pointer; }
+.cx-workspace-result:hover { border-color: #1b7f87; }
+.cx-workspace-result b, .cx-workspace-result span { overflow-wrap: anywhere; }
+.cx-workspace-result small, .cx-workspace-result span { color: #5c6d70; }
+.cx-workspace-result span { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.cx-automation-toolbar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.cx-automation-toolbar .grow { flex: 1; }
+.cx-automation-toolbar h1 { margin: 0; }
+.cx-automations-minimal .cx-auto-list { max-width: none; width: 100%; margin: 24px 0; }
+.cx-automation-item { border-bottom: 1px solid #e4e7e5; padding: 12px 0; }
+.cx-automation-item .cx-auto-row { border: 0; padding: 8px 0; gap: 16px; align-items: flex-start; }
+.cx-automation-item .cx-auto-row > div:first-child { min-width: 0; flex: 1; }
+.cx-automation-item .cx-auto-row p { overflow-wrap: anywhere; white-space: normal; }
+.cx-automation-outcome { display: block; margin-top: 6px; }
+.cx-automation-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.cx-automation-history { display: grid; gap: 10px; margin: 12px 0; padding-left: 14px; border-left: 2px solid #dce5e2; }
+.cx-automation-history > div { font-size: 13px; }
+.cx-automation-history p { overflow-wrap: anywhere; }
+.cx-automation-create { margin: 20px 0; }
+@media (max-width: 640px) { .cx-automation-item .cx-auto-row { flex-direction: column; } .cx-automation-actions { width: 100%; } }

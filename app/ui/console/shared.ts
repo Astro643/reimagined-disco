@@ -156,6 +156,7 @@ export const DEBIT_LABELS: Record<string, string> = {
 export const centsMoney = (cents: number) => `$${(Math.max(0, cents) / 100).toFixed(2)}`
 
 export interface ScheduleItem {
+  recent?: import("../../lib/workspace-search.ts").ScheduleAttempt[]
   id: string
   prompt: string
   kind: string
@@ -188,7 +189,7 @@ export const stamp = (ts: number) => {
 // Sidebar views. "home" is the conversation; the rest are full pages in the main area.
 // To add a view (e.g. "computer"): extend this union, add a nav button in the sidebar,
 // a branch in the cx-body switch at the bottom, and a goView() call site.
-export type View = "home" | "automations" | "artifacts" | "plugins"
+export type View = "workspace-search" | "home" | "automations" | "artifacts" | "plugins"
 // The main screen works in one of two modes: Search (conversations + light tasks) or Computer
 // (sandboxed compute tasks). Persisted so it survives reloads, like the old Teammates mode did.
 export type Mode = "search" | "computer"

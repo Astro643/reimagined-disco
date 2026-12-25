@@ -344,6 +344,8 @@ export default createController(routes, {
     async chatSave(context) {
       return serverActions.chatSave(context)
     },
+    async workspaceSearch(context) { return serverActions.workspaceSearch(context) },
+    async schedulesRun(context) { return serverActions.schedulesRun(context) },
     async sessionsList(context) {
       return serverActions.sessionsList(context)
     },

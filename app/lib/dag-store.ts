@@ -1,3 +1,4 @@
+import { withScheduledRun } from "./workspace-store.ts"
 import { sql } from "remix/data-table"
 import { pool, select } from "./db.ts"
 import { fillBlueprintInputs, type DagBlueprint, type DagBlueprintRow, type DagRunNodeState, type DagRunRow } from "./dag.ts"
@@ -82,21 +83,21 @@ export async function createRun(
   userId: string,
   blueprint: DagBlueprintRow,
   inputs: Record<string, unknown>,
+  scheduleAttemptId?: string,
 ): Promise<DagRunRow> {
   const id = crypto.randomUUID()
-  await pool.query(
-    `INSERT INTO dag_runs (id, user_id, blueprint_id, blueprint_key, blueprint_version, inputs)
-     VALUES ($1, $2, $3, $4, $5, $6)`,
-    [id, userId, blueprint.id, blueprint.key, blueprint.version, JSON.stringify(inputs)],
-  )
-  // Seed node rows so a poll mid-run shows the whole graph.
-  for (const node of blueprint.definition.nodes) {
-    await pool.query(
-      `INSERT INTO dag_run_nodes (run_id, node_id, status) VALUES ($1, $2, 'pending')
-       ON CONFLICT (run_id, node_id) DO NOTHING`,
-      [id, node.id],
+  const insert = async (client: Pick<import("pg").PoolClient,"query">) => {
+    await client.query(
+      `INSERT INTO dag_runs (id, user_id, blueprint_id, blueprint_key, blueprint_version, inputs)
+       VALUES ($1, $2, $3, $4, $5, $6)`,
+      [id, userId, blueprint.id, blueprint.key, blueprint.version, JSON.stringify(inputs)],
     )
+    for (const node of blueprint.definition.nodes) {
+      await client.query(`INSERT INTO dag_run_nodes (run_id,node_id,status) VALUES ($1,$2,'pending') ON CONFLICT (run_id,node_id) DO NOTHING`,[id,node.id])
+    }
   }
+  if (scheduleAttemptId) await withScheduledRun(scheduleAttemptId,userId,id,"blueprint",insert)
+  else await insert(pool)
   return getRun(id, userId).then((r) => r!)
 }
 
