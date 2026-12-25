@@ -49,7 +49,7 @@ export function TermsPage() {
           up to 10 MB per file. The Free plan includes web search, Code in a restricted sandbox (30-second commands
           with network access limited to package registries and code hosts), and text-file uploads up to 1 MB per file,
           but no browser automation. Both plans allow up to five attached files per request, and usage is metered in
-          compute credits shown in the Console's Usage panel. When a trial ends, your plan resets and you choose again.
+          AI credits shown in the Console's Usage panel. When a trial ends, your plan resets and you choose again.
           We may change plans,
           limits or pricing, and we may add paid plans in the future.
         </p>

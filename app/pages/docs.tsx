@@ -5,7 +5,7 @@ import { DocSpy } from "../ui/doc-spy.tsx"
 export const meta: PageMeta = {
   title: "Docs · Controller",
   description:
-    "How to use Controller: the Console (Search, Computer, Automations, Artifacts, Connectors and Sessions), plans, compute credits, request statuses, safety and how requests run under the hood.",
+    "How to use Controller: the Console (Search, Computer, Automations, Artifacts, Connectors and Sessions), plans, AI credits, request statuses, safety and how requests run under the hood.",
   styles: ["/site.css"],
 }
 
@@ -118,14 +118,14 @@ export function DocsPage() {
             connected apps (Gmail, Google Calendar, Google Drive and Notion), and Code in an isolated sandbox. Shell
             commands are limited to 30 seconds, and the sandbox can only reach package registries and code hosts (npm,
             PyPI, GitHub, Debian and Ubuntu mirrors). No browser automation or deep-research reports. Usage is metered
-            in compute credits (see below).
+            in AI credits (see below).
           </li>
         </ul>
         <p>
           You can switch plans any time on the <a href="/plan">plan page</a>.
         </p>
 
-        <h2 id="credits">Compute credits</h2>
+        <h2 id="credits">AI credits</h2>
         <p>
           Every plan includes a compute allowance denominated in dollars, capped two ways at once: a monthly amount and
           a smaller weekly amount, both tied to your signup anniversary. Trial allows up to $50 a month (max $12 a
@@ -237,7 +237,7 @@ export function DocsPage() {
             checked before anything is sent to Discord.
           </li>
           <li>
-            <b>Capped.</b> A single run is limited to 12 steps, and every plan is limited by its compute-credit
+            <b>Capped.</b> A single run is limited to 12 steps, and every plan is limited by its AI-credit
             balance.
           </li>
           <li>
