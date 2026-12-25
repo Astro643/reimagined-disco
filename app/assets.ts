@@ -14,6 +14,7 @@ export const assets = createAssetServer({
     "app/ui/**",
     "app/lib/replies.ts",
     "app/lib/upload-limits.ts",
+    "app/lib/workspace-search.ts",
     "node_modules/remix/**",
   ],
   allowPackages: ["@remix-run/component", "@remix-run/multiple-import-maps-polyfill"],
