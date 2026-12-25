@@ -413,7 +413,7 @@ export default createController(routes, {
         )
       }
       return Response.json(
-        { verified: !verificationRequired() || user.emailVerified === true },
+        { verified: !verificationRequired() || user.emailVerified === true, cacheScope: user.cacheScope },
         { headers: { "cache-control": "no-store" } },
       )
     },

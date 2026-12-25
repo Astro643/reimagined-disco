@@ -577,8 +577,9 @@ export const Console = clientEntry(import.meta.url, function Console(handle: Han
         if (!nextScope || typeof account?.id !== "string") return
         const verification = await fetch("/api/controller/verification-status", { credentials: "same-origin", cache: "no-store", headers: { Accept: "application/json" }, signal: handle.signal })
         if (!current() || !verification.ok) return
-        const status = await verification.json() as { verified?: unknown }
+        const status = await verification.json() as { verified?: unknown; cacheScope?: unknown }
         if (!current()) return
+        if (status.cacheScope !== nextScope) { consoleCache.clear(); return }
         if (status.verified !== true) {
           consoleCache.clear()
           void navigate("/verify").catch(() => window.location.assign("/verify"))

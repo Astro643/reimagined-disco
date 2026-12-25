@@ -37,6 +37,7 @@ export async function api<T = Record<string, never>>(path: string, options: ApiO
   const mutation = method.toUpperCase() !== "GET" && path.startsWith("/api/controller/")
   if (mutation) consoleCache.invalidate()
   const stamp = consoleCache.ticket()
+  try {
   const res = await fetch(path, {
     method: options.method ?? (body === undefined ? "GET" : "POST"),
     // FormData (file uploads) must go out untouched so the browser can set the multipart boundary itself.
@@ -60,6 +61,10 @@ export async function api<T = Record<string, never>>(path: string, options: ApiO
     void navigate("/verify").catch(() => window.location.assign("/verify"))
   }
   return { ok: res.ok, status: res.status, data }
+  } finally {
+    // A timeout does not prove that a server-side mutation failed.
+    if (mutation && consoleCache.sameIdentity(stamp)) consoleCache.invalidate()
+  }
 }
 
 /** The message to show for a failed response. */
