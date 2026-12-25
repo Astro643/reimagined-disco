@@ -226,6 +226,7 @@ export const connectorBlurb = (item: ConnectorItem) =>
 
 /** Who is looking, as the server knows it. The home page passes it so the Console is already open and correct on the first paint. */
 export interface ConsoleViewer {
+  cacheScope?: string
   guest: boolean
   id?: string
   name?: string

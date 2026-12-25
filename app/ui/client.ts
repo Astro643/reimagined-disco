@@ -1,6 +1,7 @@
 // Small helpers shared by the client components (the Console overlay).
 
 import { navigate } from "remix/component"
+import { consoleCache, CONSOLE_CACHE_PATHS } from "./console/cache.ts"
 
 export interface ApiResult<T> {
   ok: boolean
@@ -32,6 +33,11 @@ function anySignal(signals: AbortSignal[]): AbortSignal {
 /** JSON request with a timeout. Never throws on a bad status or a non-JSON body; throws only on network failure or abort. */
 export async function api<T = Record<string, never>>(path: string, options: ApiOptions = {}): Promise<ApiResult<T>> {
   const { body, signal, timeout = 15_000 } = options
+  const method = options.method ?? (body === undefined ? "GET" : "POST")
+  const mutation = method.toUpperCase() !== "GET" && path.startsWith("/api/controller/")
+  if (mutation) consoleCache.invalidate()
+  const stamp = consoleCache.ticket()
+  try {
   const res = await fetch(path, {
     method: options.method ?? (body === undefined ? "GET" : "POST"),
     // FormData (file uploads) must go out untouched so the browser can set the multipart boundary itself.
@@ -41,12 +47,24 @@ export async function api<T = Record<string, never>>(path: string, options: ApiO
     signal: anySignal(signal ? [signal, AbortSignal.timeout(timeout)] : [AbortSignal.timeout(timeout)]),
   })
   const data = await res.json().catch(() => ({}))
+  if (!consoleCache.sameIdentity(stamp)) return { ok: false, status: 409, data: { detail: "Your session changed. Reopen the Console." } as T & { detail?: string } }
+  if (mutation) consoleCache.invalidate()
+  if (res.ok && !mutation && CONSOLE_CACHE_PATHS.some((endpoint) => endpoint === path) && (!stamp.scope || res.headers.get("X-Console-Cache-Scope") !== stamp.scope)) {
+    resetConsoleCache(true)
+    return { ok: false, status: 409, data: { detail: "Your session changed. Reopen the Console." } as T & { detail?: string } }
+  }
+  if (res.status === 401 || (res.status === 403 && (data as { code?: unknown }).code === "EMAIL_UNVERIFIED")) resetConsoleCache(true)
+  else if (res.ok && !signal?.aborted && !mutation) consoleCache.write(path, data, stamp)
   // An unverified account belongs on /verify, which keeps polling and lets them in the moment
   // the emailed link is clicked — in any browser, not just this one.
   if (res.status === 403 && (data as { code?: unknown }).code === "EMAIL_UNVERIFIED") {
     void navigate("/verify").catch(() => window.location.assign("/verify"))
   }
   return { ok: res.ok, status: res.status, data }
+  } finally {
+    // A timeout does not prove that a server-side mutation failed.
+    if (mutation && consoleCache.sameIdentity(stamp)) consoleCache.invalidate()
+  }
 }
 
 /** The message to show for a failed response. */
@@ -69,4 +87,37 @@ export const store = {
       localStorage.setItem(key, JSON.stringify(items.slice(-max)))
     } catch {}
   },
+}
+
+export const CONSOLE_CACHE_RESET = "controller:console-cache-reset"
+const CACHE_LOGOUT_KEY = "controller_console_logout_v1"
+let guardsInstalled = false
+
+function resetConsoleCache(broadcast = false) {
+  consoleCache.clear()
+  if (typeof window === "undefined") return
+  window.dispatchEvent(new Event(CONSOLE_CACHE_RESET))
+  if (broadcast) {
+    try { localStorage.setItem(CACHE_LOGOUT_KEY, String(Date.now()) + Math.random()) } catch {}
+  }
+}
+
+/** Install once per document, including pages where the Console starts closed. */
+export function installConsoleCacheGuards() {
+  if (guardsInstalled || typeof document === "undefined") return
+  guardsInstalled = true
+  window.addEventListener("storage", (event) => {
+    if (event.key === CACHE_LOGOUT_KEY) resetConsoleCache()
+  })
+  document.addEventListener("submit", (event) => {
+    const form = event.target
+    if (!(form instanceof HTMLFormElement) || form.method.toLowerCase() !== "post") return
+    const path = new URL(form.action, location.href).pathname
+    if (path === "/logout" || path === "/settings/delete-account") resetConsoleCache(true)
+    else if (path.startsWith("/settings/") || path === "/plan") consoleCache.invalidate()
+  }, true)
+  window.addEventListener("pageshow", (event) => {
+    // A restored page must obtain fresh identity before rendering private snapshots again.
+    if (event.persisted) resetConsoleCache()
+  })
 }

@@ -198,6 +198,13 @@ export function PrivacyPage() {
           on the deployment's logging settings.
         </p>
 
+        <p>
+          For signed-in users, this tab can keep session-list summaries, schedules, connector availability and
+          Discord connection details in session storage for up to two minutes. Setup warms these lists; the Console
+          shows them while refreshing from the server. Snapshots are scoped to the account and login session and
+          cleared on sign-out. This cache does not contain full conversations, tool outputs or credit balances.
+        </p>
+
         <h2>Security</h2>
         <p>
           The application uses HTTPS APIs for services such as email delivery. Database transport depends on the
