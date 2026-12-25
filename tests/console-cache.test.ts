@@ -91,12 +91,23 @@ describe("Console list snapshots", () => {
   })
   it("treats unavailable storage as a non-fatal memory-only cache", () => {
     const fail = () => { throw new Error("Storage blocked") }
-    const storage: CacheStorage = { get length() { throw new Error("blocked") }, key: fail, getItem: fail, setItem: fail, removeItem: fail }
+    const storage: CacheStorage = { get length(): number { throw new Error("blocked") }, key: fail, getItem: fail, setItem: fail, removeItem: fail }
     const cache = createConsoleCache(storage)
     cache.select("a:s")
     cache.write(path, data)
     assert.equal(JSON.stringify(cache.read(path)), JSON.stringify(data))
     cache.clear()
+  })
+  it("keeps identity stable across mutations but rejects a previous login lifetime", () => {
+    const cache = createConsoleCache(memoryStorage())
+    cache.select("a:s")
+    const stamp = cache.ticket()
+    cache.invalidate()
+    assert.equal(cache.sameIdentity(stamp), true)
+    assert.equal(cache.current(stamp), false)
+    cache.clear()
+    cache.select("a:s")
+    assert.equal(cache.sameIdentity(stamp), false)
   })
   it("ignores corrupted storage", () => {
     const storage = memoryStorage()

@@ -70,6 +70,8 @@ export const Console = clientEntry(import.meta.url, function Console(handle: Han
   let identityEpoch = 0
   let sessionsLoading = false
   let connectorsLoading = false
+  let sessionsRequest = 0
+  let connectorsRequest = 0
   // A visitor who is not signed in: Search only, a few free messages, nothing stored on the server but a counter.
   let isGuest = boot?.guest === true
   let guestLeft = boot?.guestLeft ?? GUEST_FREE
@@ -232,6 +234,7 @@ export const Console = clientEntry(import.meta.url, function Console(handle: Han
   // On opening the Console: drop another account's local chat, and pick up the latest saved copy of this one.
   const restoreChat = async () => {
     if (isGuest || !userId) return
+    const identity = consoleCache.ticket()
     let owner = ""
     try {
       owner = localStorage.getItem(CHAT_OWNER_KEY) ?? ""
@@ -252,7 +255,7 @@ export const Console = clientEntry(import.meta.url, function Console(handle: Han
     try {
       await chatSaves
       const r = await fetchChat(id)
-      if (chatId !== id || chatBusy || busy) return
+      if (!consoleCache.sameIdentity(identity) || chatId !== id || chatBusy || busy) return
       if (r.ok && r.data.messages && r.data.messages.length >= messages.length) showChat(id, r.data.messages)
       else if (r.status === 404 && chatSynced) {
         // Deleted elsewhere (or expired): do not bring it back from this device.
@@ -293,6 +296,7 @@ export const Console = clientEntry(import.meta.url, function Console(handle: Han
   const loadConnectors = async (force = false) => {
     if (connectorsLoading || (!force && connectors.state === "ready")) return
     connectorsLoading = true
+    const request = ++connectorsRequest
     const stamp = consoleCache.ticket()
     if (!connectors.items.length) { connectors = { ...connectors, state: "loading" }; refresh() }
     try {
@@ -304,6 +308,7 @@ export const Console = clientEntry(import.meta.url, function Console(handle: Han
     } catch {
       if (consoleCache.current(stamp)) connectors = { ...connectors, state: connectors.items.length ? "ready" : "error" }
     } finally {
+      if (request !== connectorsRequest) return
       connectorsLoading = false
       if (!handle.signal.aborted) {
         refresh()
@@ -432,6 +437,7 @@ export const Console = clientEntry(import.meta.url, function Console(handle: Han
   const loadRunSessions = async (force = false) => {
     if (sessionsLoading || (!force && sessionsState === "ready")) return
     sessionsLoading = true
+    const request = ++sessionsRequest
     const stamp = consoleCache.ticket()
     if (!runSessions.length) sessionsState = "loading"
     refresh()
@@ -443,6 +449,7 @@ export const Console = clientEntry(import.meta.url, function Console(handle: Han
     } catch {
       if (consoleCache.current(stamp)) sessionsState = runSessions.length ? "ready" : "error"
     } finally {
+      if (request !== sessionsRequest) return
       sessionsLoading = false
       if (!handle.signal.aborted) {
         refresh()
@@ -502,6 +509,7 @@ export const Console = clientEntry(import.meta.url, function Console(handle: Han
     document.documentElement.style.overflow = "hidden"
     if (renderedScope !== cacheScope || isGuest) {
       runSessions = []; schedules = []; sessionsState = "idle"
+      sessionsRequest++; connectorsRequest++
       sessionsLoading = false; connectorsLoading = false
       discord = { connected: false, configured: true }; discordLoaded = false; discordFailed = false
       connectors = { state: "idle", enabled: true, canRequest: false, items: [] }
@@ -1031,6 +1039,7 @@ export const Console = clientEntry(import.meta.url, function Console(handle: Han
   const chatCache = new Map<string, NonNullable<Awaited<ReturnType<typeof fetchChat>>["data"]["messages"]>>()
   const openChatSession = async (session: RunSession) => {
     if (busy || chatBusy) return
+    const identity = consoleCache.ticket()
     const show = (saved: NonNullable<Awaited<ReturnType<typeof fetchChat>>["data"]["messages"]>) => {
       selectedSessionId = ""
       drawerOpen = false
@@ -1051,6 +1060,7 @@ export const Console = clientEntry(import.meta.url, function Console(handle: Han
     try {
       await chatSaves
       const r = await fetchChat(session.id)
+      if (!consoleCache.sameIdentity(identity)) return
       if (!r.ok || !r.data.messages) {
         say(reason(r, "Could not open that session."), true)
       } else {

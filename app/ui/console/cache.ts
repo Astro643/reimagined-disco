@@ -16,7 +16,7 @@ export interface CacheStorage {
   setItem(key: string, value: string): void
   removeItem(key: string): void
 }
-export interface CacheTicket { scope: string; generation: number }
+export interface CacheTicket { scope: string; generation: number; identity: number }
 interface Entry { at: number; data: unknown }
 const object = (value: unknown): value is Record<string, unknown> => Boolean(value) && typeof value === "object" && !Array.isArray(value)
 const strings = (value: Record<string, unknown>, keys: string[]) => keys.every((key) => typeof value[key] === "string")
@@ -39,6 +39,7 @@ export function consoleCacheScope(userId: unknown, sessionId: unknown): string {
 export function createConsoleCache(storage?: CacheStorage, now: () => number = Date.now) {
   let scope = ""
   let generation = 0
+  let identity = 0
   let entries: Record<string, Entry> = {}
   const key = () => PREFIX + encodeURIComponent(scope)
   const disk = () => {
@@ -63,11 +64,13 @@ export function createConsoleCache(storage?: CacheStorage, now: () => number = D
       else disk()?.removeItem(key())
     } catch {}
   }
-  const ticket = (): CacheTicket => ({ scope, generation })
-  const current = (stamp: CacheTicket) => stamp.scope === scope && stamp.generation === generation
+  const ticket = (): CacheTicket => ({ scope, generation, identity })
+  const sameIdentity = (stamp: CacheTicket) => stamp.scope === scope && stamp.identity === identity
+  const current = (stamp: CacheTicket) => sameIdentity(stamp) && stamp.generation === generation
   const select = (next: string) => {
     if (scope === next) return
     generation++
+    identity++
     scope = next
     entries = {}
     removeOtherScopes(scope ? key() : "")
@@ -101,8 +104,8 @@ export function createConsoleCache(storage?: CacheStorage, now: () => number = D
     entries = {}
     try { if (scope) disk()?.removeItem(key()) } catch {}
   }
-  const clear = () => { invalidate(); scope = ""; removeOtherScopes() }
-  return { select, read, write, ticket, current, invalidate, clear }
+  const clear = () => { identity++; invalidate(); scope = ""; removeOtherScopes() }
+  return { select, read, write, ticket, current, sameIdentity, invalidate, clear }
 }
 
 export const consoleCache = createConsoleCache()

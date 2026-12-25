@@ -46,12 +46,13 @@ export async function api<T = Record<string, never>>(path: string, options: ApiO
     signal: anySignal(signal ? [signal, AbortSignal.timeout(timeout)] : [AbortSignal.timeout(timeout)]),
   })
   const data = await res.json().catch(() => ({}))
+  if (!consoleCache.sameIdentity(stamp)) return { ok: false, status: 409, data: { detail: "Your session changed. Reopen the Console." } as T & { detail?: string } }
   if (mutation) consoleCache.invalidate()
   if (res.ok && !mutation && CONSOLE_CACHE_PATHS.some((endpoint) => endpoint === path) && (!stamp.scope || res.headers.get("X-Console-Cache-Scope") !== stamp.scope)) {
     resetConsoleCache(true)
     return { ok: false, status: 409, data: { detail: "Your session changed. Reopen the Console." } as T & { detail?: string } }
   }
-  if (res.status === 401 || res.status === 403) resetConsoleCache(true)
+  if (res.status === 401 || (res.status === 403 && (data as { code?: unknown }).code === "EMAIL_UNVERIFIED")) resetConsoleCache(true)
   else if (res.ok && !signal?.aborted && !mutation) consoleCache.write(path, data, stamp)
   // An unverified account belongs on /verify, which keeps polling and lets them in the moment
   // the emailed link is clicked — in any browser, not just this one.
