@@ -99,6 +99,7 @@ function validTimeZone(tz: string) {
 }
 
 interface SessionUser {
+  cacheScope?: string
   id: string
   email?: string
   emailVerified?: boolean
@@ -110,7 +111,8 @@ interface SessionUser {
 async function sessionUser(request: Request): Promise<SessionUser | null> {
   try {
     const session = await auth.api.getSession({ headers: request.headers })
-    return (session?.user as SessionUser | undefined) ?? null
+    if (!session?.user) return null
+    return { ...session.user, cacheScope: `${session.user.id}:${session.session.id}` } as SessionUser
   } catch {
     return null
   }
@@ -159,6 +161,14 @@ async function actorOrDeny(request: Request): Promise<SessionUser | "agent" | Re
   const actor = await requireActor(request)
   const denied = actorDenied(actor)
   return denied ?? (actor as SessionUser | "agent")
+}
+
+// List snapshots carry the same non-secret account/session identity used to authenticate this request.
+function consoleSnapshot(actor: SessionUser | "agent", data: unknown, init: ResponseInit = {}) {
+  const headers = new Headers(init.headers)
+  headers.set("cache-control", "no-store")
+  if (actor !== "agent" && actor.cacheScope) headers.set("X-Console-Cache-Scope", actor.cacheScope)
+  return Response.json(data, { ...init, headers })
 }
 
 // Free: core toolsets (no browser automation) and a small daily run cap. Trial: everything, with a larger daily cap.
@@ -438,7 +448,7 @@ export async function connectorsList(context: { request: Request }) {
   if (actor instanceof Response) return actor
   const kind = planKindOf(actor)
   if (actor === "agent" || !kind || !composioEnabled()) {
-    return Response.json({ enabled: false, canRequest: false, items: [] })
+    return consoleSnapshot(actor, { enabled: false, canRequest: false, items: [] })
   }
   try {
     const composio = await import("../lib/composio.ts")
@@ -451,10 +461,10 @@ export async function connectorsList(context: { request: Request }) {
       scope,
       connected: new Set(connections.map((connection) => connection.toolkit.toLowerCase())),
     })
-    return Response.json({ enabled: true, canRequest: kind === "trial", items })
+    return consoleSnapshot(actor, { enabled: true, canRequest: kind === "trial", items })
   } catch (error) {
     console.error("connectors list failed:", error)
-    return Response.json({ enabled: false, canRequest: false, items: [] })
+    return consoleSnapshot(actor, { enabled: false, canRequest: false, items: [] })
   }
 }
 
@@ -505,14 +515,14 @@ export async function connectorRequest(context: { request: Request }) {
 export async function sessionsList(context: { request: Request }) {
   const actor = await actorOrDeny(context.request)
   if (actor instanceof Response) return actor
-  if (actor === "agent") return Response.json({ sessions: [] }, { headers: { "cache-control": "no-store" } })
+  if (actor === "agent") return consoleSnapshot(actor, { sessions: [] }, { headers: { "cache-control": "no-store" } })
   try {
     const [chats, runs] = await Promise.all([listChatSessions(actor.id), listRecentRunSessions(actor.id)])
     const sessions = [...chats, ...runs].sort((a, b) => b.ts - a.ts).slice(0, 50)
-    return Response.json({ sessions }, { headers: { "cache-control": "no-store" } })
+    return consoleSnapshot(actor, { sessions }, { headers: { "cache-control": "no-store" } })
   } catch (error) {
     console.error("sessions list failed:", error)
-    return Response.json({ detail: "Could not load sessions right now." }, { status: 503, headers: { "cache-control": "no-store" } })
+    return consoleSnapshot(actor, { detail: "Could not load sessions right now." }, { status: 503, headers: { "cache-control": "no-store" } })
   }
 }
 
@@ -1114,7 +1124,7 @@ export async function discordStatus(context: { request: Request }) {
   const invite = inviteUrl()
   try {
     const link = await discordLinkFor(userIdOf(actor))
-    return Response.json({
+    return consoleSnapshot(actor, {
       connected: Boolean(link),
       configured,
       guild: link ? { id: link.guild_id, name: link.guild_name || "Discord server" } : null,
@@ -1122,7 +1132,7 @@ export async function discordStatus(context: { request: Request }) {
     })
   } catch (error) {
     console.error("discord status failed:", error)
-    return Response.json({ detail: "Could not load your server right now." }, { status: 503 })
+    return consoleSnapshot(actor, { detail: "Could not load your server right now." }, { status: 503 })
   }
 }
 
@@ -1194,10 +1204,10 @@ export async function discordUnlink(context: { request: Request }) {
 export async function schedulesList(context: { request: Request }) {
   const actor = await actorOrDeny(context.request)
   if (actor instanceof Response) return actor
-  if (actor === "agent") return Response.json({ schedules: [] })
+  if (actor === "agent") return consoleSnapshot(actor, { schedules: [] })
   try {
     const schedules = await listSchedulesFor(actor.id)
-    return Response.json({
+    return consoleSnapshot(actor, {
       schedules: schedules.map((s) => ({
         id: s.id,
         prompt: s.prompt,
@@ -1211,7 +1221,7 @@ export async function schedulesList(context: { request: Request }) {
     })
   } catch (error) {
     console.error("schedules list failed:", error)
-    return Response.json({ detail: "Could not load schedules right now." }, { status: 503 })
+    return consoleSnapshot(actor, { detail: "Could not load schedules right now." }, { status: 503 })
   }
 }
 

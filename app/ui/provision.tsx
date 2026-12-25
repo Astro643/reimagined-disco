@@ -1,22 +1,20 @@
 import { clientEntry, ref } from "remix/component"
 import type { Handle } from "remix/component"
+import { api, installConsoleCacheGuards } from "./client.ts"
+import { consoleCache, CONSOLE_CACHE_PATHS } from "./console/cache.ts"
 
-// First-run provisioning on /provision: a short staged screen while local caches warm (chat
-// history, sessions and drafts already live in localStorage — see console.tsx), then submits
-// the done form which marks the device provisioned and opens the Console.
+// /provision warms short-lived, login-scoped list snapshots for the Console.
+// It does not download a model or create infrastructure. Failed warmups never block entry.
 
 const STEP_ORDER = ["workspace", "model", "ready"] as const
 
 // Facts about Controller that aren't obvious from the UI — one rotates through the 50–94% stage.
 const FACTS = [
-  "Did you know? Scheduled runs are parsed by plain code, never the model — “every friday at 5pm” just works.",
-  "Did you know? Runs never pause to ask questions. Be exact in your request — name the channel, quote the message.",
-  "Did you know? Free sandboxes can only reach package registries and code hosts — no general web browsing.",
-  "Did you know? I never ping @everyone, @here or roles in messages I send.",
-  "Did you know? Your run history and personal data are purged automatically after 30 days.",
-  "Did you know? Steps that already ran are never undone — even when you stop a run.",
-  "Did you know? A helper subagent can research in parallel, but it can never send, delete or pay for anything.",
-  "Did you know? Every final answer is checked by a second critic pass before you see it.",
+  "Your session list, schedules and connections are being loaded into a short-lived cache on this tab.",
+  "Cached lists appear first on your next page, then refresh in the background.",
+  "The cache is scoped to your account and login session, and is cleared on sign-out.",
+  "Credit balances and live run status still come from the server.",
+  "Steps that already ran are not undone when you stop a run.",
 ]
 
 interface Stage {
@@ -36,7 +34,7 @@ const OPENING = {
   },
   recover: {
     title: "Welcome back",
-    text: "Recovering your workspace — everything is saved, we're just getting this device ready.",
+    text: "Loading your workspace data to get this device ready.",
     count: "Recovering",
   },
 } as const
@@ -45,7 +43,7 @@ const LATER_STAGES: Stage[] = [
   {
     at: 50,
     title: "Hang on tight",
-    text: "Setting up your agent — this runs once on your device.",
+    text: "Loading your sessions, schedules and connections for quicker navigation.",
     hint: "",
   },
   {
@@ -57,6 +55,7 @@ const LATER_STAGES: Stage[] = [
 ]
 
 export interface ProvisionProps {
+  cacheScope?: string
   email: string
   /** True when the account provisioned before — a new device recovers instead of setting up. */
   returning: boolean
@@ -96,23 +95,36 @@ export const Provision = clientEntry(import.meta.url, function Provision(handle:
     factIndex = Math.floor(Math.random() * FACTS.length)
     lastFactAt = Date.now()
 
-    // No model download anymore — the agent runs server-side. The bar still fills so the
-    // staged screen reads as "getting ready"; local caches (chat, sessions) warm meanwhile.
-    setTimeout(() => {
+    // Warm auxiliary lists without letting slow endpoints block entry to the Console.
+    installConsoleCacheGuards()
+    consoleCache.select(handle.props.cacheScope ?? "")
+    let warmDone = false
+    const warmController = new AbortController()
+    const stopWarmup = () => warmController.abort()
+    handle.signal.addEventListener("abort", stopWarmup, { once: true })
+    const warmTimeout = setTimeout(stopWarmup, 4000)
+    let settled = 0
+    void Promise.allSettled(CONSOLE_CACHE_PATHS.map(async (path) => {
+      try { await api(path, { signal: warmController.signal, timeout: 4000 }) }
+      finally { settled++; target = 10 + Math.round(80 * settled / CONSOLE_CACHE_PATHS.length) }
+    })).finally(() => {
+      clearTimeout(warmTimeout)
+      handle.signal.removeEventListener("abort", stopWarmup)
+      warmDone = true
       target = 100
-    }, 1800)
+    })
 
     const tick = () => {
       if (handle.signal.aborted) return
       if (!finished) {
         progress += (target - progress) * 0.08
-        const ready = progress >= 99.5 && Date.now() - startedAt >= MIN_MS
-        if (ready || (target >= 100 && progress >= 99.5)) {
+        const ready = warmDone && Date.now() - startedAt >= MIN_MS
+        if (ready) {
           progress = 100
           finished = true
           handle.update()
           // Brief beat on "ready" before handing off to the Console.
-          setTimeout(() => form?.requestSubmit(), 900)
+          setTimeout(() => { if (!handle.signal.aborted) form?.requestSubmit() }, 200)
           return
         }
         // During the agent-setup stage the hint slot rotates Controller facts.

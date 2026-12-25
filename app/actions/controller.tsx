@@ -53,6 +53,7 @@ import { kvGet, kvSet } from "../lib/store.ts"
 import * as serverActions from "./server.tsx"
 
 interface SessionUser {
+  cacheScope?: string
   id: string
   email?: string
   emailVerified?: boolean
@@ -78,7 +79,8 @@ function postAuthPath(user: SessionUser, fallback = CONSOLE_PATH) {
 async function requireUser(request: Request): Promise<SessionUser | null> {
   try {
     const session = await auth.api.getSession({ headers: request.headers })
-    return (session?.user as SessionUser | undefined) ?? null
+    if (!session?.user) return null
+    return { ...session.user, cacheScope: `${session.user.id}:${session.session.id}` } as SessionUser
   } catch {
     return null
   }
@@ -727,7 +729,7 @@ export default createController(routes, {
       // returning ones on a new device see "recovering".
       const returning = Boolean(await kvGet(`provisioned:${user.id}`).catch(() => null))
       return context.render(
-        <Document meta={provisionMeta}><ProvisionPage email={user.email ?? ""} returning={returning} /></Document>,
+        <Document meta={provisionMeta}><ProvisionPage email={user.email ?? ""} returning={returning} cacheScope={user.cacheScope} /></Document>,
       )
     },
     async provisionDone(context) {
@@ -953,6 +955,7 @@ export default createController(routes, {
       const viewer = user
         ? {
             guest: false,
+            cacheScope: user.cacheScope,
             id: user.id,
             name: String((user as { name?: unknown }).name || user.email?.split("@")[0] || "").trim(),
             plan: effectivePlan(user) ?? undefined,

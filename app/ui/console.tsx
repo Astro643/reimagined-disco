@@ -1,7 +1,8 @@
 import { clientEntry, navigate, on, ref } from "remix/component"
 import type { Handle } from "remix/component"
 
-import { api, reason, store } from "./client.ts"
+import { api, reason, store, installConsoleCacheGuards, CONSOLE_CACHE_RESET } from "./client.ts"
+import { consoleCache, consoleCacheScope } from "./console/cache.ts"
 import { chatReply } from "../lib/replies.ts"
 import { uploadLimitBytes } from "../lib/upload-limits.ts"
 import { CONSOLE_PATH } from "./paths.ts"
@@ -64,6 +65,11 @@ export const Console = clientEntry(import.meta.url, function Console(handle: Han
   // One-time nudge toward Computer; cleared the first time the person switches to it.
   let computerHint = true
   let userId = boot?.id ?? ""
+  let cacheScope = boot?.cacheScope ?? ""
+  let renderedScope = ""
+  let identityEpoch = 0
+  let sessionsLoading = false
+  let connectorsLoading = false
   // A visitor who is not signed in: Search only, a few free messages, nothing stored on the server but a counter.
   let isGuest = boot?.guest === true
   let guestLeft = boot?.guestLeft ?? GUEST_FREE
@@ -179,6 +185,7 @@ export const Console = clientEntry(import.meta.url, function Console(handle: Han
   let syncTimer: ReturnType<typeof setTimeout> | undefined
   const syncChat = () => {
     if (isGuest || !messages.length) return
+    consoleCache.invalidate()
     const id = ensureChatId()
     const snapshot = messages
     saveChat()
@@ -265,6 +272,7 @@ export const Console = clientEntry(import.meta.url, function Console(handle: Han
   // Set by patch() so poll() only serializes items to localStorage when something changed.
   let itemsDirty = false
   const patch = (id: string, change: Partial<OpItem>) => {
+    if (change.status && items.some((item) => item.id === id && item.status !== change.status)) consoleCache.invalidate()
     itemsDirty = true
     items = items.map((item) => (item.id === id ? { ...item, ...change } : item))
   }
@@ -283,21 +291,25 @@ export const Console = clientEntry(import.meta.url, function Console(handle: Han
   }
 
   const loadConnectors = async (force = false) => {
-    if (connectors.state === "loading" || (!force && connectors.state === "ready")) return
-    // With a list already on screen, refresh it in the background instead of swapping it for "Loading".
-    if (!connectors.items.length) {
-      connectors = { ...connectors, state: "loading" }
-      refresh()
-    }
+    if (connectorsLoading || (!force && connectors.state === "ready")) return
+    connectorsLoading = true
+    const stamp = consoleCache.ticket()
+    if (!connectors.items.length) { connectors = { ...connectors, state: "loading" }; refresh() }
     try {
       const r = await api<{ enabled?: boolean; canRequest?: boolean; items?: ConnectorItem[] }>("/api/controller/connectors", { signal: handle.signal })
+      if (!consoleCache.current(stamp) || handle.signal.aborted) return
       connectors = r.ok
         ? { state: "ready", enabled: r.data.enabled !== false, canRequest: r.data.canRequest === true, items: r.data.items ?? [] }
-        : { ...connectors, state: "error" }
+        : { ...connectors, state: connectors.items.length ? "ready" : "error" }
     } catch {
-      connectors = { ...connectors, state: "error" }
+      if (consoleCache.current(stamp)) connectors = { ...connectors, state: connectors.items.length ? "ready" : "error" }
+    } finally {
+      connectorsLoading = false
+      if (!handle.signal.aborted) {
+        refresh()
+        if (stamp.scope && stamp.scope === consoleCache.ticket().scope && !consoleCache.current(stamp)) void loadConnectors(true)
+      }
     }
-    refresh()
   }
   const openConnectors = () => {
     menuView = "connectors"
@@ -385,57 +397,66 @@ export const Console = clientEntry(import.meta.url, function Console(handle: Han
   }
 
   const loadDiscord = async () => {
+    const stamp = consoleCache.ticket()
     try {
       const r = await api<DiscordStatus>("/api/controller/discord", { signal: handle.signal })
+      if (!consoleCache.current(stamp) || handle.signal.aborted) return
       if (r.ok) {
         discord = { ...r.data, connected: Boolean(r.data.connected), configured: r.data.configured !== false }
         discordFailed = false
-      } else {
-        discordFailed = true
+      } else discordFailed = true
+    } catch { if (consoleCache.current(stamp)) discordFailed = !handle.signal.aborted }
+    finally {
+      if (!handle.signal.aborted) {
+        if (consoleCache.current(stamp)) { discordLoaded = true; refresh() }
+        else if (stamp.scope && stamp.scope === consoleCache.ticket().scope) void loadDiscord()
       }
-    } catch {
-      discordFailed = !handle.signal.aborted
-    } finally {
-      discordLoaded = true
-      if (!handle.signal.aborted) refresh()
     }
   }
 
   const loadSchedules = async () => {
+    const stamp = consoleCache.ticket()
     try {
       const r = await api<{ schedules?: ScheduleItem[] }>("/api/controller/schedules", { signal: handle.signal })
-      if (r.ok && r.data.schedules) schedules = r.data.schedules
+      if (consoleCache.current(stamp) && !handle.signal.aborted && r.ok && r.data.schedules) schedules = r.data.schedules
     } catch {
-      // Schedules are auxiliary; a failed load just leaves the last known list.
+      // Keep the last known list on a failed background refresh.
     } finally {
-      if (!handle.signal.aborted) refresh()
+      if (!handle.signal.aborted) {
+        refresh()
+        if (stamp.scope && stamp.scope === consoleCache.ticket().scope && !consoleCache.current(stamp)) void loadSchedules()
+      }
     }
   }
 
   const loadRunSessions = async (force = false) => {
-    if (sessionsState === "loading" || (!force && sessionsState === "ready")) return
-    sessionsState = "loading"
+    if (sessionsLoading || (!force && sessionsState === "ready")) return
+    sessionsLoading = true
+    const stamp = consoleCache.ticket()
+    if (!runSessions.length) sessionsState = "loading"
     refresh()
     try {
       const r = await api<{ sessions?: RunSession[] }>("/api/controller/sessions", { signal: handle.signal })
-      if (!r.ok) {
-        sessionsState = "error"
-      } else {
-        runSessions = r.data.sessions ?? []
-        sessionsState = "ready"
-      }
+      if (!consoleCache.current(stamp) || handle.signal.aborted) return
+      if (!r.ok) sessionsState = runSessions.length ? "ready" : "error"
+      else { runSessions = r.data.sessions ?? []; sessionsState = "ready" }
     } catch {
-      sessionsState = "error"
+      if (consoleCache.current(stamp)) sessionsState = runSessions.length ? "ready" : "error"
     } finally {
-      if (!handle.signal.aborted) refresh()
+      sessionsLoading = false
+      if (!handle.signal.aborted) {
+        refresh()
+        if (stamp.scope && stamp.scope === consoleCache.ticket().scope && !consoleCache.current(stamp)) void loadRunSessions(true)
+      }
     }
   }
 
   const loadCredits = async () => {
     if (isGuest) return
+    const stamp = consoleCache.ticket()
     try {
       const r = await api<CreditInfo>("/api/controller/credits", { signal: handle.signal })
-      if (r.ok && r.data) {
+      if (consoleCache.current(stamp) && !handle.signal.aborted && r.ok && r.data) {
         credits = r.data
         creditsAt = Date.now()
         refresh()
@@ -479,73 +500,94 @@ export const Console = clientEntry(import.meta.url, function Console(handle: Han
   const begin = () => {
     returnTo = document.activeElement instanceof HTMLElement ? document.activeElement : null
     document.documentElement.style.overflow = "hidden"
+    if (renderedScope !== cacheScope || isGuest) {
+      runSessions = []; schedules = []; sessionsState = "idle"
+      sessionsLoading = false; connectorsLoading = false
+      discord = { connected: false, configured: true }; discordLoaded = false; discordFailed = false
+      connectors = { state: "idle", enabled: true, canRequest: false, items: [] }
+      credits = null; creditsAt = 0; chatCache.clear()
+      renderedScope = cacheScope
+    }
     if (isGuest) {
       userPlan = null
       userId = ""
       userName = ""
+      cacheScope = ""
+      consoleCache.clear()
+      let owner = ""
+      try { owner = localStorage.getItem(CHAT_OWNER_KEY) ?? "" } catch {}
+      if (owner) { messages = []; items = []; chatId = ""; chatSynced = false }
       view = "home"
       refresh()
       scrollDown()
       setTimeout(focusInput, 30)
       return
     }
+    // Only server-authenticated account/session scopes can unlock private snapshots.
+    consoleCache.select(cacheScope)
+    const cachedSessions = consoleCache.read<{ sessions: RunSession[] }>("/api/controller/sessions")
+    const cachedSchedules = consoleCache.read<{ schedules: ScheduleItem[] }>("/api/controller/schedules")
+    const cachedConnectors = consoleCache.read<{ enabled: boolean; canRequest?: boolean; items: ConnectorItem[] }>("/api/controller/connectors")
+    const cachedDiscord = consoleCache.read<DiscordStatus>("/api/controller/discord")
+    if (cachedSessions) { runSessions = cachedSessions.sessions; sessionsState = "ready" }
+    if (cachedSchedules) schedules = cachedSchedules.schedules
+    if (cachedConnectors) connectors = { ...cachedConnectors, canRequest: cachedConnectors.canRequest === true, state: "ready" }
+    if (cachedDiscord) { discord = cachedDiscord; discordLoaded = true }
+    let localOwner = ""
+    try { localOwner = localStorage.getItem(CHAT_OWNER_KEY) ?? "" } catch {}
+    if (localOwner !== userId) {
+      messages = []; items = []; chatId = ""; chatSynced = false
+      saveChat(); save()
+    }
     refresh()
     scrollDown()
     loadDiscord()
     loadSchedules()
-    void loadRunSessions()
+    void loadRunSessions(true)
     void restoreChat()
-    void loadConnectors()
+    void loadConnectors(true)
     void loadCredits()
     setTimeout(focusInput, 30)
   }
 
   // The Console is an overlay on whatever page the person is on. It stays mounted while closed,
   // so requests keep being tracked and the latest status is there when it opens again.
-  const open = () => {
+  const open = async () => {
     if (isOpen || opening) return
     opening = true
-    // Signed-out visitors are guests: they get Search for a few free messages and are asked to sign up for the rest.
-    fetch("/api/auth/get-session", { credentials: "same-origin", cache: "no-store" })
-      .then((r) => (r.ok ? r.json() : undefined))
-      .then(async (data) => {
-        opening = false
-        // Only a definitive "no session" response makes a guest; errors fall through
-        // and the API's own 401 handling takes over.
-        isGuest = data === null
-        if (!isGuest) {
-          // Signed in but not verified yet: send them to /verify, which polls until the
-          // emailed link is clicked — it works no matter which browser the link opens in.
-          try {
-            const v = await fetch("/api/controller/verification-status", {
-              credentials: "same-origin",
-              cache: "no-store",
-              headers: { Accept: "application/json" },
-            })
-            if (v.ok) {
-              const status = (await v.json()) as { verified?: unknown }
-              if (status.verified === false) {
-                void navigate("/verify").catch(() => window.location.assign("/verify"))
-                return
-              }
-            }
-          } catch {}
-          const account = (data as { user?: { id?: unknown; name?: unknown; email?: unknown; plan?: unknown } } | undefined)?.user
-          userPlan = typeof account?.plan === "string" ? account.plan : null
-          userId = typeof account?.id === "string" ? account.id : ""
-          userName =
-            typeof account?.name === "string" && account.name.trim()
-              ? account.name.trim()
-              : typeof account?.email === "string"
-                ? account.email.split("@")[0]
-                : ""
+    const attempt = ++identityEpoch
+    const current = () => attempt === identityEpoch && !handle.signal.aborted
+    try {
+      const response = await fetch("/api/auth/get-session", { credentials: "same-origin", cache: "no-store", signal: handle.signal })
+      if (!response.ok) return
+      const data = await response.json()
+      if (!current()) return
+      if (data === null) { isGuest = true; cacheScope = "" }
+      else {
+        const account = (data as { user?: { id?: unknown; name?: unknown; email?: unknown; plan?: unknown } }).user
+        const nextScope = consoleCacheScope(account?.id, (data as { session?: { id?: unknown } }).session?.id)
+        if (!nextScope || typeof account?.id !== "string") return
+        const verification = await fetch("/api/controller/verification-status", { credentials: "same-origin", cache: "no-store", headers: { Accept: "application/json" }, signal: handle.signal })
+        if (!current() || !verification.ok) return
+        const status = await verification.json() as { verified?: unknown }
+        if (!current()) return
+        if (status.verified !== true) {
+          consoleCache.clear()
+          void navigate("/verify").catch(() => window.location.assign("/verify"))
+          return
         }
-        isOpen = true
-        begin()
-      })
-      .catch(() => {
-        opening = false
-      })
+        isGuest = false
+        userId = account.id
+        cacheScope = nextScope
+        userPlan = typeof account.plan === "string" ? account.plan : null
+        userName = typeof account.name === "string" && account.name.trim() ? account.name.trim() : typeof account.email === "string" ? account.email.split("@")[0] : ""
+      }
+      if (!current()) return
+      isOpen = true
+      begin()
+    } catch {
+      // A failed identity check never unlocks private cached data.
+    } finally { if (current()) opening = false }
   }
 
   const close = () => {
@@ -1060,6 +1102,23 @@ export const Console = clientEntry(import.meta.url, function Console(handle: Han
   }
 
   handle.queueTask(() => {
+    installConsoleCacheGuards()
+    window.addEventListener(CONSOLE_CACHE_RESET, () => {
+      identityEpoch++; opening = false; renderedScope = ""
+      close()
+      userId = ""; cacheScope = ""; userPlan = null; userName = ""
+      items = []; messages = []; chatId = ""; chatSynced = false
+      runSessions = []; schedules = []; sessionsState = "idle"
+      discord = { connected: false, configured: true }; discordLoaded = false
+      connectors = { state: "idle", enabled: true, canRequest: false, items: [] }
+      credits = null; creditsAt = 0; chatCache.clear()
+      for (const id of [...streams.keys()]) closeStream(id)
+      try { for (const key of [STORE_KEY, CHAT_KEY, CHAT_ID_KEY, CHAT_OWNER_KEY]) localStorage.removeItem(key) } catch {}
+      refresh()
+    }, { signal: handle.signal })
+    window.addEventListener("pageshow", (event) => {
+      if (event.persisted && location.pathname === "/") open()
+    }, { signal: handle.signal })
     items = store.load<OpItem>(STORE_KEY).filter((item) => item && typeof item.id === "string" && typeof item.prompt === "string")
     const loadLog = (key: string) =>
       store
@@ -1121,6 +1180,7 @@ export const Console = clientEntry(import.meta.url, function Console(handle: Han
     window.addEventListener(
       "rmx:navigation",
       () => {
+        identityEpoch++; opening = false
         if (isOpen) close()
       },
       { capture: true, signal: handle.signal },

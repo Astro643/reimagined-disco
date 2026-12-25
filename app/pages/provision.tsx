@@ -10,11 +10,12 @@ export const meta: PageMeta = {
 }
 
 export interface ProvisionPageProps {
+  cacheScope?: string
   email: string
   /** True when the account provisioned before — a new device recovers instead of setting up. */
   returning: boolean
 }
 
 export function ProvisionPage(handle: Handle<ProvisionPageProps>) {
-  return () => <Provision email={handle.props.email} returning={handle.props.returning} />
+  return () => <Provision email={handle.props.email} returning={handle.props.returning} cacheScope={handle.props.cacheScope} />
 }
