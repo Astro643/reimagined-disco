@@ -95,6 +95,25 @@ test("workspace search and automation persistence", { skip: !testUrl }, async (t
       assert.equal((await q("SELECT node_id FROM dag_run_nodes WHERE run_id=$1",[run.id])).rows[0].node_id,"step")
       await q("UPDATE dag_runs SET status='completed' WHERE id=$1",[run.id])
     })
+    await t.test("a failed claim leaves queued work recoverable without a duplicate launch", async () => {
+      const { queueScheduleRun } = await import("../app/lib/scheduler.ts")
+      const original = db.pool.query
+      const bound = original.bind(db.pool)
+      db.pool.query = ((text: string, values?: unknown[]) => {
+        if (typeof text === "string" && text.startsWith("UPDATE schedule_attempts SET status='planning'")) return Promise.reject(new Error("simulated ambiguous claim"))
+        return bound(text,values)
+      }) as typeof db.pool.query
+      let attemptId: string
+      try { attemptId = await queueScheduleRun(schedule,"manual:recover-dispatch","manual",false) }
+      finally { db.pool.query = original }
+      assert.equal((await q("SELECT status FROM schedule_attempts WHERE id=$1",[attemptId!])).rows[0].status,"queued")
+      const replay = await queueScheduleRun(schedule,"manual:recover-dispatch","manual",false)
+      assert.equal(replay,attemptId!)
+      // This fixture has no active plan, so dispatch stops before any model or tool call.
+      assert.equal((await q("SELECT status FROM schedule_attempts WHERE id=$1",[replay])).rows[0].status,"skipped")
+      await queueScheduleRun(schedule,"manual:recover-dispatch","manual",false)
+      assert.equal((await q("SELECT count(*)::int AS n FROM schedule_attempts WHERE request_key='manual:recover-dispatch'")).rows[0].n,1)
+    })
     await t.test("scheduled cadence advancement and receipt use one claim", async () => {
       const claimed = await Promise.all([store.claimScheduledAttempt(schedule,new Date("2030-01-02T09:00:00Z")),store.claimScheduledAttempt(schedule,new Date("2030-01-02T09:00:00Z"))])
       assert.equal(claimed.filter(Boolean).length,1)

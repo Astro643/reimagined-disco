@@ -30,8 +30,10 @@ const specOf = (row: ScheduleRow): ScheduleSpec => ({
 });
 
 async function executeSchedule(row: ScheduleRow, attemptId: string) {
+  // A failed/ambiguous claim must not finalize another worker's live attempt.
+  try { if (!(await claimScheduleAttempt(attemptId,row.user_id))) return; }
+  catch (error) { console.error(`[schedule] ${row.id}: claim outcome unknown`,error); return; }
   try {
-    if (!(await claimScheduleAttempt(attemptId,row.user_id))) return;
     const info = await getPlanInfo(row.user_id);
     const kind = info ? planKind({ plan: info.plan, trialEndsAt: info.trialEndsAt }) : null;
     if (!kind) { await finishScheduleAttempt(attemptId,row.user_id,"skipped","Choose an active plan before running this automation."); return; }

@@ -87,18 +87,18 @@ export async function createRun(
 ): Promise<DagRunRow> {
   const id = crypto.randomUUID()
   const insert = async (client: Pick<import("pg").PoolClient,"query">) => {
-    await client.query(
+    const created = await client.query(
       `INSERT INTO dag_runs (id, user_id, blueprint_id, blueprint_key, blueprint_version, inputs)
-       VALUES ($1, $2, $3, $4, $5, $6)`,
+       VALUES ($1, $2, $3, $4, $5, $6) RETURNING *`,
       [id, userId, blueprint.id, blueprint.key, blueprint.version, JSON.stringify(inputs)],
     )
     for (const node of blueprint.definition.nodes) {
       await client.query(`INSERT INTO dag_run_nodes (run_id,node_id,status) VALUES ($1,$2,'pending') ON CONFLICT (run_id,node_id) DO NOTHING`,[id,node.id])
     }
+    return mapRun(created.rows[0])
   }
-  if (scheduleAttemptId) await withScheduledRun(scheduleAttemptId,userId,id,"blueprint",insert)
-  else await insert(pool)
-  return getRun(id, userId).then((r) => r!)
+  if (scheduleAttemptId) return withScheduledRun(scheduleAttemptId,userId,id,"blueprint",insert)
+  return insert(pool)
 }
 
 export async function getRun(id: string, userId?: string): Promise<DagRunRow | null> {

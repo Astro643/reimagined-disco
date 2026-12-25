@@ -65,13 +65,13 @@ export async function createScheduledAgentRun(attemptId: string, userId: string,
 }
 
 export async function finishScheduleAttempt(id: string, userId: string, status: string, detail: string | null = null, runId: string | null = null, runKind: string | null = null) {
-  await pool.query("UPDATE schedule_attempts SET status=$3,detail=$4,run_id=$5,run_kind=$6,updated_at=now() WHERE id=$1 AND user_id=$2 AND status IN ('queued','planning')", [id,userId,status,detail?.slice(0,500) ?? null,runId,runKind])
+  await pool.query("UPDATE schedule_attempts SET status=$3,detail=$4,run_id=$5,run_kind=$6,updated_at=now() WHERE id=$1 AND user_id=$2 AND status='planning'", [id,userId,status,detail?.slice(0,500) ?? null,runId,runKind])
 }
 export async function recentScheduleAttempts(userId: string): Promise<Record<string,ScheduleAttempt[]>> {
   const { rows } = await pool.query(`SELECT * FROM (
     SELECT a.id,a.schedule_id,a.detail,a.run_id,a.run_kind,a.trigger_source,a.created_at,
       CASE WHEN a.status='started' THEN COALESCE(r.status,d.status,'unavailable')
-           WHEN a.status='planning' AND a.created_at < now()-interval '15 minutes' THEN 'interrupted'
+           WHEN a.status='planning' AND a.updated_at < now()-interval '15 minutes' THEN 'interrupted'
            ELSE a.status END AS status,
       row_number() OVER (PARTITION BY a.schedule_id ORDER BY a.created_at DESC,a.id DESC) AS n
     FROM schedule_attempts a
