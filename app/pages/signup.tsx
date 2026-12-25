@@ -53,7 +53,7 @@ export function SignupPage(handle: Handle<SignupPageProps>) {
             <SubmitButton buttonClass="btn btn-primary" label="Create account" pendingLabel="Creating account…" />
           </form>
           <p class="auth-alt">
-            {"We'll email you a verification link after you pick a plan."}
+            {"If verification is required, we'll email you a link when you sign up. Verify your email before choosing a plan."}
           </p>
           <p class="auth-alt">
             {"Already have an account? "}

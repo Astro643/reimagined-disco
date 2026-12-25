@@ -16,13 +16,13 @@ export function PrivacyPage() {
       </div>
 
       <div class="prose">
-        <p class="updated">Last updated: December 12, 2026</p>
+        <p class="updated">Last updated: December 25, 2026</p>
 
         <h2>Who this covers</h2>
         <p>
           This policy applies to this website, its Console, and the Discord bot account the Service operates
-          (together, the "Service"). The Service lets a signed-in user describe changes to a Discord server in plain
-          language and have an AI agent plan and carry them out.
+          (together, the "Service"). Signed-in users can ask an agent to research, work with files and code, or act in
+          connected accounts, including Discord. Guests can use limited Search conversations without starting runs.
         </p>
 
         <h2>What we handle</h2>
@@ -72,7 +72,7 @@ export function PrivacyPage() {
           <li>
             <b>Console conversations.</b> Messages you send in Search are used to write a reply, and to
             start a run when you ask for work. When you are signed in, your conversations are saved with your
-            account so you can reopen them on any device. Guest conversations are not stored on our servers. Any run a message starts is stored as described under
+            account so you can reopen them on any device. We do not save guest conversations in our application database. Any run a message starts is stored as described under
             "Request history".
           </li>
         </ul>
@@ -121,8 +121,8 @@ export function PrivacyPage() {
             files, their contents are copied into that sandbox for the run.
           </li>
           <li>
-            <b>Maileroo.</b> Your email address and the message are sent to our email provider to deliver verification
-            and password-reset emails.
+            <b>Maileroo.</b> Your email address and message content are sent to our email provider for account
+            verification, email-change verification, and password-reset emails.
           </li>
           <li>
             <b>Better Auth (only if the operator turns it on).</b> If the operator enables Better Auth's hosted
@@ -161,16 +161,17 @@ export function PrivacyPage() {
           </li>
           <li>
             <b>The counter.</b> In both cases the server stores only a keyed hash (never the raw address or id) and a
-            count, and deletes it after its 24-hour window (the cleanup runs hourly). Guest messages are sent to the same
-            model service as signed-in chat and are not stored on our servers.
+            count, and deletes it after its 24-hour window (the cleanup runs hourly). When a model is needed, the current guest message and supplied conversation history are sent to the same
+            model service as signed-in chat. Guest conversations are not saved in our application database.
           </li>
         </ul>
 
         <h2>How long we keep it</h2>
         <ul>
           <li>
-            Finished requests, including their steps, tool outputs and results, are deleted automatically 30 days after
-            they finish. Generated files are deleted with their request. Requests still running are kept until they finish.
+            Finished requests, including steps, tool outputs, results and generated files, are removed during periodic
+            cleanup once the run's last update is more than 30 days old. Processing runs and runs waiting for approval
+            are excluded from this cleanup.
           </li>
           <li>
             Saved conversations are deleted 30 days after their last message, or sooner if you delete them, your run
@@ -190,23 +191,32 @@ export function PrivacyPage() {
           </li>
         </ul>
 
+        <p>
+          If the operator enables trajectory logging, service logs can include account and run IDs, prompts, plan
+          summaries, step details, tool outputs and final answers. These logs are separate from saved run history.
+          Database cleanup and the deletion controls in Settings do not remove log copies; their retention depends
+          on the deployment's logging settings.
+        </p>
+
         <h2>Security</h2>
         <p>
-          Connections use HTTPS, passwords are stored as hashes, and every run is limited by step and plan caps. No system is perfectly secure, so please use a strong, unique password and keep your Discord account
+          The application uses HTTPS APIs for services such as email delivery. Database transport depends on the
+          deployment's connection settings. Passwords are stored as hashes, and runs are subject to execution and plan limits. No system is perfectly secure, so please use a strong, unique password and keep your Discord account
           secure.
         </p>
 
         <h2>Your choices</h2>
         <p>
-          In Settings you can download the account, Discord connection, schedule, run-history and (when available)
-          connected-app name data we hold about you as a JSON file, download generated files from the Console, delete
+          Settings exports account details, your Discord connection and schedules, plus up to 1,000 recent records
+          each for runs, saved conversations, credit activity, uploads and generated files, and connected-app names when
+          available. Run records include prompts, plans and results, not a complete step log. You can also download generated files from the Console, delete
           your request history and its generated files, disconnect your Discord server and connected apps, and delete
           your account. Deleting your account removes your account details, request history, generated files, schedules,
           uploads, server connection and sign-in sessions, and removes connected-app authorizations from Composio;
           anything still running is cancelled first.
           You can also stop all Discord activity at any time by removing the bot from your server. For anything
-          Settings does not cover, contact us using the details below. Otherwise request history is removed
-          automatically after 30 days.
+          Settings does not cover, contact us using the details below. Database-history cleanup does not remove copies
+          in service logs.
         </p>
 
         <h2>Children</h2>

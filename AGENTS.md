@@ -28,8 +28,8 @@ Single Remix 3.5.0 app: marketing site + Console (Search, Computer, Automations,
   There is no dashboard page: `CONSOLE_PATH` (`/?console=1`, `ui/paths.ts`) is the home page with the Console
   opened over it, and the `home` action requires a session, plan, verified email and finished onboarding for it.
 - Auth: Better Auth (`app/lib/auth.ts`) — email+password, Postgres via the shared `pg`
-  Pool (`pool` in `app/lib/db.ts`), `dash()` infra plugin for analytics. Email verification is sent after
-  plan selection (Maileroo, `app/lib/mail.ts`) and enforced on the Console address + API.
+  Pool (`pool` in `app/lib/db.ts`), `dash()` infra plugin for analytics. Email verification is sent at signup before
+  plan selection when required (Maileroo, `app/lib/mail.ts`) and enforced on the Console address + API.
   `MAILEROO_API_KEY`/`MAILEROO_FROM` are required: `server.ts` calls `assertMailConfigured()` and crashes at startup without them; `/forgot` + `/reset-password`
   handle password resets via emailed links. Signup is rate-limited to 3 accounts per network per 24 hours
   (`signup_attempts`; only an HMAC of the IP is stored, purged after 24 hours). Login attempts and password resets
@@ -163,8 +163,8 @@ Single Remix 3.5.0 app: marketing site + Console (Search, Computer, Automations,
   self-hosted llama-server endpoint on Modal (`MODAL_LLM_URL` + optional
   `MODAL_LLM_TIMEOUT_MS`). Plan, turn, subagent helper loops, critic and Console
   chat all go through it; there is no hosted-LLM fallback. All llama-server calls send
-  `response_format: json_object` unless `MODAL_LLM_JSON_MODE=off`. Every prompt goes
-  to the model — there is no deterministic fast lane anymore (the on-device agent was
+  `response_format: json_object` unless `MODAL_LLM_JSON_MODE=off`. Eligible saved automations can bypass model planning; other requests that reach the planner go
+  to the model. The old Discord fast lane is retired (the on-device agent was
   removed; `app/lib/fastlane.ts` survives only for `fetchGuildEntities` and its unit
   tests). `app/lib/intent.ts`'s classifier and `gate.ts`'s `discordScore()` still annotate
   each plan with `intent`/`intentConfidence`/`gateScore` for trajectory metadata only —
@@ -291,7 +291,7 @@ not query the database because Prisma Postgres bills per query).
   registry-only egress.
 - Streaming the model's own tokens and live `sandbox_exec` output (today: step-level progress only). A durable feed (Postgres
   LISTEN/NOTIFY or Redis) would make streaming work across instances.
-- Composio: per-tool allow/deny lists per person, a per-day cap on app actions (today bounded by runs/day × 12 steps),
+- Composio: per-tool allow/deny lists per person, a per-day cap on app actions (today bounded by runs/day × the standard 24-step budget),
   approve-from-Discord buttons.
 - Announcements section SHIPPED at `/announcements` (`app/pages/announcements.tsx`); homepage badge now reads "Live | Announcements". A blog section was considered and dropped.
 

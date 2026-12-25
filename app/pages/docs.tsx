@@ -43,7 +43,7 @@ export function DocsPage() {
         <h2 id="getting-started">Getting started</h2>
         <p>
           Your agent turns plain-language goals into work: research, code, files, browser tasks and your connected apps.
-          Create an account, pick a plan, verify your email if asked, and open the Console (the "Open Console" button
+          Create an account, verify your email if prompted, then pick a plan and open the Console (the "Open Console" button
           on any page, or Ctrl/⌘+K). Everything works right away; linking a Discord server is optional and only needed
           for tasks that should act on it — run <code>/link</code> in the server and enter the 6-letter code the bot
           sends you. Then describe what you want and the run starts straight away.
@@ -109,7 +109,7 @@ export function DocsPage() {
         <h2 id="plans">Plans</h2>
         <ul>
           <li>
-            <b>Trial.</b> Full access for 30 days: deep research, browser automation, 25 popular connected apps (with
+            <b>Trial.</b> Full access for 30 days: deep research, browser automation, up to 25 supported connected apps (with
             requests for others available in the Console), a longer shell timeout and an open sandbox network. It can be
             claimed once per account. When it ends, your plan resets and you choose again.
           </li>
@@ -128,14 +128,13 @@ export function DocsPage() {
         <h2 id="credits">AI credits</h2>
         <p>
           Every plan includes a compute allowance denominated in dollars, capped two ways at once: a monthly amount and
-          a smaller weekly amount, both tied to your signup anniversary. Trial allows up to $50 a month (max $12 a
+          a smaller weekly amount. Both cycles are anchored when your account first checks or spends credits. Trial allows up to $50 a month (max $12 a
           week); Free up to $10 a month (max $2.50 a week). Every priced action — a model call, a web search, a sandbox
-          second, a browser minute — counts against both caps, and a run that would exceed what you have left is refused
-          before it starts.
+          second, a browser minute — counts against both caps. A priced action can be refused if either balance is too low.
         </p>
         <p>
-          The Usage panel in the Console (next to the menu) shows both balances and a ledger of recent debits, and the
-          preview of a task shows an estimate before it runs. Guests and the site operator are not metered.
+          The Usage panel in the Console shows both balances and a ledger of recent debits. When an estimate is
+          available, the Console shows it after the run starts; it is not a guaranteed final price. Guests and the site operator are not metered.
         </p>
 
         <h2 id="tool-controls">Tool controls and uploads</h2>
@@ -145,14 +144,15 @@ export function DocsPage() {
           accounts can use Web search and Code; Browser, Deep research and Subagents are Trial-only.
         </p>
         <p>
-          Both plans can attach up to five text files per request. Free allows 1 MB per file and Trial allows 10 MB per
+          Both plans can attach up to five text files per request. Free allows 1 MiB per file and Trial allows 10 MiB per
           file. Files are copied into the run's sandbox for Code to read and are treated as untrusted input. Keep Code
           enabled when you want the agent to read an attachment.
         </p>
         <p>
           A run can also return downloadable UTF-8 text files created in Code. Ask it to create a file and export it
           with <code>controller-export path/to/file</code>; each run can return up to five files, 1 MB each. Outputs
-          are listed under Artifacts, stay with the request and are removed when you delete its history or after 30 days.
+          are listed under Artifacts and stay with the request. They are removed when you delete its history or during
+          periodic cleanup once the finished run's last update is more than 30 days old.
         </p>
 
         <h2 id="statuses">Request statuses</h2>
@@ -170,7 +170,7 @@ export function DocsPage() {
             <b>Completed.</b> The run finished. The result note shows the agent's answer and a short list of what it did.
           </li>
           <li>
-            <b>Failed.</b> Something went wrong; the note says what. Nothing is retried on its own — run it again.
+            <b>Failed.</b> Something went wrong; the note says what. Some transient read failures retry once automatically, and saved automations can configure retries. Check what already happened before repeating a write.
           </li>
           <li>
             <b>Cancelled.</b> You stopped it. Steps that already ran are not undone.
@@ -186,31 +186,30 @@ export function DocsPage() {
 
         <h2 id="how-it-runs">How a request runs</h2>
         <p>
-          When you ask for work, a durable run starts straight away. There is no separate review step and no Run button. The agent works one step at a time, reads each result,
-          and chooses the next step, up to 12 steps per run. Every step is recorded so you can review exactly what
-          happened. Progress is saved as it goes, so a run picks up where it left off if the server
-          restarts. Simple requests — Discord actions and plain web searches — are often planned instantly by code, with no
-          model call. Every answer is reviewed before the run finishes, and if the agent had to guess at something
-          ambiguous, it ends with a clarifying question instead. While a run works, the Console shows its current step
-          live and ticks each one off as it finishes.
+          When a one-off request is ready to run, the Console starts it without a separate review step or Run button.
+          A clear match for an eligible saved automation can skip model planning. Otherwise, the model can answer,
+          ask for clarification, select a saved automation, or plan the work. Standard agent runs have a 24-step
+          budget and can run up to four independent read-only calls at once. Saved automations follow their own
+          execution rules. The Console shows progress as steps finish. After a server restart, runs can resume from
+          saved progress, but the outcome of a step that was already underway may be unknown.
         </p>
         <p>
           Besides Discord actions, the agent can search the web, make HTTP requests and run shell commands in an
           isolated sandbox that exists only for that request and is removed when the run ends. On the Trial plan the
           sandbox has open internet access and commands can run for up to 120 seconds, the agent can open pages in a
           headless browser, and it can hand a research question to a deep-research service that returns a cited report
-          in a single step. On larger jobs it can also split read-only research across helper agents that report back
-          one summary. Both plans can attach up to five text files per task: 1 MB per file on Free and 10 MB on Trial.
+          in a single step. On Trial, when Subagents is enabled and quota remains, the agent may delegate a scoped
+          job to a helper. Helpers inherit the run's available tools, can make changes within their brief, and return
+          a summary. Helpers cannot delegate further. Both plans can attach up to five text files per task: 1 MiB per file on Free and 10 MiB on Trial.
           Attachments are copied into the run's sandbox and treated as untrusted input. The agent can return up to five
           downloadable UTF-8 text files per task, with a 1 MB limit per output file.
         </p>
 
         <h2 id="connected-apps">Connected apps</h2>
         <p>
-          In Settings you can connect your own accounts — Gmail, Google Calendar, Google Drive, Notion, GitHub, Slack and
-          hundreds more — and the agent can read and act in them during a run, always on your account and never anyone
-          else's. Trial plans can connect the whole catalogue; Free plans are limited to Gmail, Google Calendar, Google
-          Drive and Notion.
+          In Settings you can connect supported accounts, and the agent can read and act in them during a run using
+          your own connection. Trial supports up to 25 allowed apps. Free includes Gmail, Google Calendar, Google Drive,
+          and Notion by default. Deployment settings can restrict availability; check Connectors for your plan's options.
         </p>
         <p>
           Runs act in your connected apps without pausing to ask, so word anything that writes (sending email, creating
@@ -221,8 +220,9 @@ export function DocsPage() {
         <p>
           Type a cadence into the goal box — "every day at 9am: check the #announcements channel for questions" or
           "every friday at 5pm: email me a summary of this week's signups" — and the Console saves it as a schedule
-          instead of running once. Due schedules fire automatically and appear in your task history like any other run,
-          subject to the same plan limits. You can have up to 20 schedules and manage them in the Console.
+          instead of running once. Controller checks schedules automatically, and runs that start appear in task history.
+          A due schedule may not start work if no eligible plan is active, planning produces no executable action, or
+          required references cannot be resolved. Plan limits still apply. You can have up to 20 schedules and manage them in the Console.
         </p>
 
         <h2 id="safety">Safety</h2>
@@ -237,15 +237,16 @@ export function DocsPage() {
             checked before anything is sent to Discord.
           </li>
           <li>
-            <b>Capped.</b> A single run is limited to 12 steps, and every plan is limited by its AI-credit
-            balance.
+            <b>Capped.</b> Standard agent runs have a 24-step budget. Saved automations have separate execution rules.
+            Runs are also subject to AI-credit limits and plan-specific daily run and sandbox-time caps.
           </li>
           <li>
             <b>Cancel any time.</b> Stop a request from the Console. Steps that already ran are not undone.
           </li>
           <li>
-            <b>Small footprint.</b> Finished requests, with their steps and outputs, are deleted automatically after 30
-            days, and you can download or delete your data, or your whole account, at any time in Settings.
+            <b>History controls.</b> Finished requests and outputs are removed during periodic cleanup once the run's
+            last update is more than 30 days old. Settings lets you download account data or delete history or your
+            account. Service logs are separate from this cleanup; see the Privacy Policy.
           </li>
         </ul>
         <p>

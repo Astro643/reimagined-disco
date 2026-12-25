@@ -49,7 +49,8 @@ export function AboutPage() {
           </li>
           <li>
             <b>Checked and capped.</b> Tool inputs are validated before they are sent, connected services only act on
-            what you linked, and a run is limited to 12 steps plus its AI-credit balance.
+            what you linked. Standard agent runs have a 24-step budget; saved automations use separate execution rules.
+            AI-credit limits and plan-specific daily run and sandbox-time caps also apply.
           </li>
           <li>
             <b>Isolated by default.</b> Shell commands run in a sandbox made for one request and removed when it ends.

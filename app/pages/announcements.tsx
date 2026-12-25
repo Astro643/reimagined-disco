@@ -17,24 +17,21 @@ export function AnnouncementsPage() {
 
       <div class="prose">
         <h2>
-          Back to self-hosted — and better than ever <span class="ann-tag">Live</span>
+          Controller's agent model is self-hosted again <span class="ann-tag">Live</span>
         </h2>
         <p class="updated">December 2026</p>
         <p>
-          Controller's agent model is self-hosted once again. After a period of routing some requests through a
-          third-party provider, we've brought inference back in-house — and the timing couldn't be better. The new
-          self-hosted model is a purpose-built agentic model, fine-tuned on real Controller run trajectories, and it
-          now handles planning, tool use, and final answers entirely on our own infrastructure.
+          Controller uses a self-hosted model on Modal for agent planning and runtime decisions. There is no fallback
+          inference provider. An eligible saved automation can run without a model call.
         </p>
         <p>
-          The result is a step up in quality across the board: more reliable tool calls, better multi-step planning,
-          and noticeably stronger performance on complex tasks — all without your prompts ever leaving our own
-          endpoints. Every run now goes through a single, consistent model that we've tuned specifically for the way
-          Controller works, which means fewer surprises and more predictable results.
+          This applies to agent inference, not to all task data. Search and research can use Exa or Parallel,
+          connected-app requests can pass through Composio to the selected app, and shell commands run in a Modal
+          sandbox. See the Privacy Policy for how task data is shared.
         </p>
         <p>
-          Nothing changes for you — same Console, same plans, same tools. The difference is under the hood: your data
-          stays entirely on infrastructure we control, and the agent answering you is one we've shaped end to end.
+          The Console, plans and tools remain available. The configured model endpoint alone does not establish
+          model training provenance, comparative performance, or current service health.
         </p>
 
         <h2>
@@ -44,9 +41,9 @@ export function AnnouncementsPage() {
         <p>
           The Console's two modes are now <strong>Search</strong>, a conversation that can also start work, and{" "}
           <strong>Computer</strong>, where you give a task to a sandboxed machine: shell commands, a headless browser,
-          research and connected apps. Every action is metered in <strong>AI credits</strong> denominated in
-          dollars, and every plan includes a weekly and monthly allowance — Trial includes more — so you can see
-          exactly what a task costs before it runs in the Usage panel. Teammates has been retired; Computer takes its
+          research and connected apps. Priced actions for signed-in users count against <strong>AI credits</strong>
+          denominated in dollars, with weekly and monthly allowances. The Usage panel shows balances and recent
+          charges. When available, an estimate appears after a run starts; it is not a guaranteed final price. Teammates has been retired; Computer takes its
           place.
         </p>
         <p>
@@ -62,7 +59,7 @@ export function AnnouncementsPage() {
           For a period, Controller routed some agent requests through Google Gemini after our self-hosted model
           reached the limits of what a small model could reliably do. That experiment has ended — inference is fully
           self-hosted again, as announced above. Exactly what was sent during that period, and to whom, remains
-          documented in the <a href="/privacy">Privacy Policy</a> under "Agent model".
+          covered by the <a href="/privacy">Privacy Policy</a>; the current policy describes the current service.
         </p>
 
         <h2>
@@ -70,8 +67,8 @@ export function AnnouncementsPage() {
         </h2>
         <p class="updated">December 2026</p>
         <p>
-          Visiting the site now opens the Console directly. After a cookie notice (accept or reject) you can send 5 Search
-          messages as a guest; create a free account to keep going and to run tasks.
+          Visiting the site opens the Console directly. After a cookie notice (accept or reject), guests can send up to five Search
+          messages per 24 hours, subject to shared network limits; create a free account to keep going and to run tasks.
         </p>
 
         <h2>
@@ -79,8 +76,8 @@ export function AnnouncementsPage() {
         </h2>
         <p class="updated">December 2026</p>
         <p>
-          A request that asks for work now starts a run immediately: there is no separate review step and no Run
-          button, and approval pauses are switched off. Watch each step as it happens and press Stop at any time. Steps
+          When a one-off request is ready to execute, it starts without a separate review step or Run button.
+          A request can instead need clarification or create a schedule. Approval pauses are switched off. Watch each step as it happens and press Stop at any time. Steps
           that already ran are not undone, so word requests precisely.
         </p>
 
@@ -98,7 +95,7 @@ export function AnnouncementsPage() {
         </h2>
         <p class="updated">December 2026</p>
         <p>
-          A teammate's replies now use the same look as its runs: its icon, a status line (Thinking…, Working…,
+          At the time, teammate replies used the same layout as their runs: its icon, a status line (Thinking…, Working…,
           Finished), each step ticked off as it completes, then a short summary. Your teammate's name sits in a chip at
           the top of the conversation. <em>(Teammates was later retired — Computer replaced it.)</em>
         </p>
@@ -108,7 +105,7 @@ export function AnnouncementsPage() {
         </h2>
         <p class="updated">December 2026</p>
         <p>
-          The Console's two modes are now <strong>Search</strong>, a conversation that can also start work, and
+          The Console introduced <strong>Search</strong>, a conversation that can also start work, and
           <strong>Teammates</strong>, where Trial plans create a named teammate with its own icon and hand it tasks. The
           sidebar brings Automations, Artifacts, Connectors and your recent Sessions together. Each run is saved as its
           own session, so you can reopen it, rename it or start a fresh one. <em>(Teammates was later replaced by
@@ -120,10 +117,10 @@ export function AnnouncementsPage() {
         </h2>
         <p class="updated">December 2026</p>
         <p>
-          On the Trial plan, a run that needs several independent lookups — searching the web, reading channels,
-          listing roles — can now hand them to <strong>subagents</strong>: parallel helpers with their own context
-          that each do the research and report back one summary. You see them as a single step in the run, and
-          every subagent is capped per run and per day so a big task can't run away with your limits.
+          On Trial, the agent may delegate a scoped job to a <strong>subagent</strong> when the tool is enabled
+          and quota remains. A helper inherits the run's available tools, can make changes within its brief, and
+          returns a summary. Helpers cannot delegate further. Per-run and daily quotas apply; ordinary parallel
+          read-only calls do not spawn helpers.
         </p>
         <p>
           The same release made runs remember more: the agent's task list and working notes are now computed from
@@ -136,28 +133,26 @@ export function AnnouncementsPage() {
         </h2>
         <p class="updated">December 2026</p>
         <p>
-          The agent pipeline: a deterministic fast lane for everyday Discord actions and a general model for
-          everything else.
+          Controller uses a model to plan requests, including Discord actions and web searches. A clear match for
+          an eligible saved automation can skip model planning.
         </p>
 
         <h2>
-          A fast lane for everyday actions <span class="ann-tag">Live</span>
+          A fast lane for everyday actions <span class="ann-tag ann-tag-old">Earlier</span>
         </h2>
         <p class="updated">December 2026</p>
         <p>
-          Common requests — sending messages, managing channels and roles, inspecting your server — are now planned by
-          deterministic code instead of a model. That means faster responses, no invented IDs, and predictable behavior
-          for the actions people request most.
+          An earlier version planned some common Discord requests without a model. That route has been retired.
+          Today, eligible saved automations can still be matched directly and run without model planning.
         </p>
 
         <h2>
-          One model, kept honest <span class="ann-tag">Live</span>
+          One agent inference backend <span class="ann-tag">Live</span>
         </h2>
         <p class="updated">December 2026</p>
         <p>
-          The separate Discord specialist model has been retired: everyday Discord work is planned by the deterministic
-          fast lane, and everything else goes to the main model, which now carries its own task list, working notes and
-          an end-of-run review on every task.
+          Controller uses one self-hosted inference backend for agent planning and runtime decisions. The agent can
+          keep a task list and working notes during a run.
         </p>
 
         <h2>

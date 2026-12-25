@@ -46,8 +46,8 @@ export function TermsPage() {
         <h2>Plans</h2>
         <p>
           The Trial plan gives full access for 30 days and can be claimed once per account, including text-file uploads
-          up to 10 MB per file. The Free plan includes web search, Code in a restricted sandbox (30-second commands
-          with network access limited to package registries and code hosts), and text-file uploads up to 1 MB per file,
+          up to 10 MiB per file. The Free plan includes web search, Code in a restricted sandbox (30-second commands
+          with network access limited to package registries and code hosts), and text-file uploads up to 1 MiB per file,
           but no browser automation. Both plans allow up to five attached files per request, and usage is metered in
           AI credits shown in the Console's Usage panel. When a trial ends, your plan resets and you choose again.
           We may change plans,

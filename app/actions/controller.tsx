@@ -883,7 +883,7 @@ export default createController(routes, {
         await deleteAccount(user.id, email)
       } catch (error) {
         console.error("account deletion failed:", error)
-        return renderSettings(context, user, { error: "Could not delete the account right now. Nothing was removed; try again.", status: 503 })
+        return renderSettings(context, user, { error: "We could not finish deleting your account. Running work may already have stopped, and some apps may have been disconnected. Please try again.", status: 503 })
       }
       try {
         const result = await auth.api.signOut({ headers: context.request.headers, returnHeaders: true })
