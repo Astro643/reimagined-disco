@@ -7,7 +7,7 @@
 import { appsForPlanning } from "./composio-config.ts";
 import { generateAgentPlan } from "./agent.ts";
 import { PREMIUM_TOOLS } from "./agent-tools.ts";
-import { claimSchedule, createRun, discordLinkFor, dueSchedules, getPlanInfo, type ScheduleRow } from "./db.ts";
+import { discordLinkFor, dueSchedules, getPlanInfo, type ScheduleRow } from "./db.ts";
 import { fetchGuildEntities } from "./fastlane.ts";
 import {
   findUnknownReferences,
@@ -21,6 +21,7 @@ import { startBlueprintRun, type BlueprintInputResolver } from "./dag-runner.ts"
 import { startAgentRun } from "./runner.ts";
 import { nextRunAt, type ScheduleSpec } from "./schedules.ts";
 import { planKind } from "./tier.ts";
+import { beginScheduleAttempt, finishScheduleAttempt, ownedSchedule, claimScheduleAttempt, claimScheduledAttempt, queuedScheduleAttempts, createScheduledAgentRun } from "./workspace-store.ts";
 
 const specOf = (row: ScheduleRow): ScheduleSpec => ({
   kind: row.kind === "weekly" ? "weekly" : "daily",
@@ -28,15 +29,14 @@ const specOf = (row: ScheduleRow): ScheduleSpec => ({
   weekday: row.weekday ?? undefined,
 });
 
-async function fireSchedule(row: ScheduleRow) {
-  const spec = specOf(row);
-  // Claim first: the UPDATE only succeeds for the sweeper that moves next_run_at forward.
-  if (!(await claimSchedule(row.id, row.next_run_at, nextRunAt(spec, row.tz)))) return;
-
+async function executeSchedule(row: ScheduleRow, attemptId: string) {
+  // A failed/ambiguous claim must not finalize another worker's live attempt.
+  try { if (!(await claimScheduleAttempt(attemptId,row.user_id))) return; }
+  catch (error) { console.error(`[schedule] ${row.id}: claim outcome unknown`,error); return; }
   try {
     const info = await getPlanInfo(row.user_id);
     const kind = info ? planKind({ plan: info.plan, trialEndsAt: info.trialEndsAt }) : null;
-    if (!kind) return; // no plan in force — the schedule stays but nothing runs
+    if (!kind) { await finishScheduleAttempt(attemptId,row.user_id,"skipped","Choose an active plan before running this automation."); return; }
 
     const discordConnected = Boolean(await discordLinkFor(row.user_id).catch(() => null));
     const guildId = discordConnected
@@ -63,6 +63,7 @@ async function fireSchedule(row: ScheduleRow) {
           guildEntities: guildId ? () => fetchGuildEntities(guildId) : undefined,
           blueprints: await dagStore.blueprintCatalogForPrompt(row.user_id, row.prompt).catch(() => undefined),
         });
+    if (!(await ownedSchedule(row.user_id,row.id))) { await finishScheduleAttempt(attemptId,row.user_id,"skipped","This automation was removed before it could start."); return; }
     if (result.type === "blueprint") {
       // The schedule's prompt matched a saved automation: run the real DAG (same gating and input
       // resolution as a Console-triggered blueprint run).
@@ -72,16 +73,16 @@ async function fireSchedule(row: ScheduleRow) {
         : undefined;
       const started = await startBlueprintRun({
         userId: row.user_id,
+        scheduleAttemptId: attemptId,
         key: result.key,
         inputs: result.inputs,
         ctx: { userId: row.user_id, guildId, plan: kind === "free" ? "free" : "trial", free: kind === "free" },
         resolveInputs,
       });
-      if (started.ok) console.log(`[schedule] ${row.id}: started blueprint run ${started.run.id} (${result.key})`);
-      else console.warn(`[schedule] ${row.id}: blueprint "${result.key}" refused: ${started.detail}`);
+      if (!started.ok) await finishScheduleAttempt(attemptId,row.user_id,"failed",started.detail);
       return;
     }
-    if (result.type !== "plan") return; // the model answered instead of planning — nothing to run
+    if (result.type !== "plan") { await finishScheduleAttempt(attemptId,row.user_id,"skipped","The request did not produce an executable plan."); return; }
 
     // Same reference resolution the execute endpoint applies to model-written plans.
     let plan = result;
@@ -90,7 +91,7 @@ async function fireSchedule(row: ScheduleRow) {
       if (entities) {
         const resolved = resolvePlanReferences(plan.steps, entities);
         if (resolved.unresolved.length || findUnknownReferences(resolved.steps, entities).length) {
-          console.warn(`[schedule] ${row.id}: plan references no longer resolve; skipping`);
+          await finishScheduleAttempt(attemptId,row.user_id,"skipped","Some referenced channels or roles could not be resolved.");
           return;
         }
         plan = { ...plan, steps: resolved.steps };
@@ -99,16 +100,32 @@ async function fireSchedule(row: ScheduleRow) {
 
     const runId = crypto.randomUUID();
     // No daily run cap — compute credits meter the run's spend in real time instead.
-    await createRun(runId, row.user_id, "agent", plan.prompt, plan);
+    await createScheduledAgentRun(attemptId,row.user_id,runId,plan.prompt,plan);
     startAgentRun(runId);
     console.log(`[schedule] ${row.id}: started run ${runId} for user ${row.user_id}`);
   } catch (error) {
     console.error(`[schedule] ${row.id} failed:`, error);
+    await finishScheduleAttempt(attemptId,row.user_id,"failed","Could not start this automation. Please try again.").catch(() => {});
   }
+}
+
+// Starting manually does not advance next_run_at or last_run_at.
+export async function queueScheduleRun(row: ScheduleRow, requestKey: string, trigger: "manual" | "scheduled", background = true) {
+  const attempt = await beginScheduleAttempt(row, requestKey, trigger)
+  if (background) void executeSchedule(row, attempt.id)
+  else await executeSchedule(row, attempt.id)
+  return attempt.id
+}
+
+async function fireSchedule(row: ScheduleRow) {
+  const spec = specOf(row)
+  const attemptId = await claimScheduledAttempt(row,nextRunAt(spec,row.tz))
+  if (attemptId) await executeSchedule(row,attemptId)
 }
 
 // One sweep pass. Errors on a single schedule never stop the others.
 export async function sweepSchedules() {
+  for (const row of await queuedScheduleAttempts()) await executeSchedule(row,row.attempt_id);
   const due = await dueSchedules();
   for (const row of due) {
     await fireSchedule(row).catch((error) => console.error(`[schedule] ${row.id} crashed:`, error));

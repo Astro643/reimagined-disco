@@ -18,10 +18,12 @@ import {
   type DiscordStatus, type Mode, type OpItem, type Popup, type PreviewData,
   type RunSession, type ScheduleItem, type View,
 } from "./console/shared.ts"
-import { AUTO_IDEAS, ICON, ic } from "./console/icons.tsx"
+import { ICON, ic } from "./console/icons.tsx"
 import { createRuns } from "./console/runs.ts"
 import { createGuests } from "./console/guests.tsx"
 import { createViews, type ConsoleViewCtx } from "./console/views.tsx"
+
+import { activeScheduleAttempt, type WorkspaceSearchResult, type ScheduleAttempt } from "../lib/workspace-search.ts"
 
 export type { ConsoleViewer } from "./console/shared.ts"
 
@@ -92,6 +94,25 @@ export const Console = clientEntry(import.meta.url, function Console(handle: Han
 
   let artLayout: "grid" | "list" = "grid"
   let artSearch = ""
+  let workspaceQuery = ""
+  let workspaceResults: WorkspaceSearchResult[] = []
+  let workspaceCursor: string | null = null
+  let workspaceSearchLoading = false
+  let workspaceSearchError = ""
+  let workspaceSearchRetryMore = false
+  let workspaceSearchRequest = 0
+  let workspaceSearchTimer: ReturnType<typeof setTimeout> | undefined
+  let searchController: AbortController | undefined
+  let automationComposer = false
+  let schedulesLoading = false
+  let schedulesRequest = 0
+  let schedulesError = ""
+  let schedulesAt = 0
+  const runningSchedules = new Set<string>()
+  const automationRequestIds = new Map<string,string>()
+  const automationAcceptedIds = new Map<string,string>()
+  const automationMessages = new Map<string,string>()
+  const expandedAutomations = new Set<string>()
   let artNewest = true
   let pluginTab: "plugins" | "skills" = "plugins"
   let pluginScope: "discover" | "installed" = "discover"
@@ -420,13 +441,29 @@ export const Console = clientEntry(import.meta.url, function Console(handle: Han
   }
 
   const loadSchedules = async () => {
+    if (schedulesLoading) return
+    schedulesLoading = true
+    schedulesError = ""
+    const request = ++schedulesRequest
     const stamp = consoleCache.ticket()
+    refresh()
     try {
       const r = await api<{ schedules?: ScheduleItem[] }>("/api/controller/schedules", { signal: handle.signal })
-      if (consoleCache.current(stamp) && !handle.signal.aborted && r.ok && r.data.schedules) schedules = r.data.schedules
+      if (!consoleCache.current(stamp) || handle.signal.aborted) return
+      if (r.ok && r.data.schedules) {
+        schedules = r.data.schedules
+        for (const schedule of schedules) {
+          const accepted = automationAcceptedIds.get(schedule.id)
+          if (accepted) { automationRequestIds.delete(schedule.id); automationAcceptedIds.delete(schedule.id) }
+        }
+      }
+      else schedulesError = reason(r,"Could not load automations.")
     } catch {
-      // Keep the last known list on a failed background refresh.
+      if (consoleCache.current(stamp) && !handle.signal.aborted) schedulesError = "Could not load automations. Try Refresh."
     } finally {
+      if (request !== schedulesRequest) return
+      schedulesLoading = false
+      schedulesAt = Date.now()
       if (!handle.signal.aborted) {
         refresh()
         if (stamp.scope && stamp.scope === consoleCache.ticket().scope && !consoleCache.current(stamp)) void loadSchedules()
@@ -473,6 +510,61 @@ export const Console = clientEntry(import.meta.url, function Console(handle: Han
     }
   }
 
+  const searchWorkspace = async (more = false) => {
+    searchController?.abort()
+    const controller = new AbortController()
+    searchController = controller
+    const request = ++workspaceSearchRequest
+    const identity = consoleCache.ticket()
+    workspaceSearchLoading = true
+    workspaceSearchRetryMore = more
+    workspaceSearchError = ""
+    if (!more) { workspaceResults = []; workspaceCursor = null }
+    refresh()
+    try {
+      const params = new URLSearchParams({ q: workspaceQuery.trim() })
+      if (more && workspaceCursor) params.set("cursor", workspaceCursor)
+      const r = await api<{ results?: WorkspaceSearchResult[]; nextCursor?: string | null }>("/api/controller/workspace/search?" + params, { signal: controller.signal })
+      if (request !== workspaceSearchRequest || handle.signal.aborted || !consoleCache.sameIdentity(identity)) return
+      if (!r.ok) workspaceSearchError = reason(r,"Could not search your workspace.")
+      else { workspaceResults = more ? [...workspaceResults, ...(r.data.results ?? [])] : r.data.results ?? []; workspaceCursor = r.data.nextCursor ?? null }
+    } catch {
+      if (!controller.signal.aborted && request === workspaceSearchRequest) workspaceSearchError = "Could not search your workspace. Try again."
+    } finally {
+      if (request === workspaceSearchRequest) { workspaceSearchLoading = false; refresh() }
+    }
+  }
+  const updateWorkspaceQuery = (value: string) => {
+    workspaceQuery = value.slice(0,200)
+    workspaceSearchRequest++
+    searchController?.abort()
+    clearTimeout(workspaceSearchTimer)
+    workspaceResults = []; workspaceCursor = null; workspaceSearchError = ""; workspaceSearchLoading = true
+    workspaceSearchTimer = setTimeout(() => void searchWorkspace(),250)
+    refresh()
+  }
+
+  const runAutomation = async (schedule: ScheduleItem) => {
+    if (runningSchedules.has(schedule.id)) return
+    const identity = consoleCache.ticket()
+    runningSchedules.add(schedule.id)
+    automationMessages.delete(schedule.id)
+    const requestId = automationRequestIds.get(schedule.id) ?? crypto.randomUUID()
+    automationRequestIds.set(schedule.id,requestId)
+    refresh()
+    try {
+      const r = await api<{ attemptId?: string }>("/api/controller/schedules/run", { method: "POST", body: { id: schedule.id, requestId }, signal: handle.signal })
+      if (!consoleCache.sameIdentity(identity) || handle.signal.aborted) return
+      if (!r.ok) automationMessages.set(schedule.id,reason(r,"Could not start this automation."))
+      else {
+        if (r.data.attemptId) automationAcceptedIds.set(schedule.id,r.data.attemptId)
+        automationMessages.set(schedule.id,"Queued. The next scheduled run is unchanged.")
+        await loadSchedules()
+      }
+    } catch { if (consoleCache.sameIdentity(identity)) automationMessages.set(schedule.id,"The request may have reached the server. Retry to check the same request, or check Sessions.") }
+    finally { if (consoleCache.sameIdentity(identity)) { runningSchedules.delete(schedule.id); if (!handle.signal.aborted) refresh() } }
+  }
+
   const openDrawer = () => {
     if (!drawerOpen) {
       drawerOpen = true
@@ -490,16 +582,18 @@ export const Console = clientEntry(import.meta.url, function Console(handle: Han
   }
 
   const deleteSchedule = async (id: string) => {
-    if (cancellingSchedules.has(id)) return
+    if (cancellingSchedules.has(id) || !window.confirm("Delete this automation? Existing run results will stay in Sessions.")) return
+    const identity = consoleCache.ticket()
     cancellingSchedules.add(id)
     try {
-      await api("/api/controller/schedules/delete", { method: "POST", body: { id }, signal: handle.signal })
-      schedules = schedules.filter((s) => s.id !== id)
+      const r = await api("/api/controller/schedules/delete", { method: "POST", body: { id }, signal: handle.signal })
+      if (!consoleCache.sameIdentity(identity) || handle.signal.aborted) return
+      if (r.ok) schedules = schedules.filter((s) => s.id !== id)
+      else automationMessages.set(id,reason(r,"Could not delete this automation."))
     } catch {
-      networkError()
+      if (consoleCache.sameIdentity(identity)) networkError()
     } finally {
-      cancellingSchedules.delete(id)
-      refresh()
+      if (consoleCache.sameIdentity(identity)) { cancellingSchedules.delete(id); refresh() }
     }
   }
 
@@ -509,6 +603,11 @@ export const Console = clientEntry(import.meta.url, function Console(handle: Han
     document.documentElement.style.overflow = "hidden"
     if (renderedScope !== cacheScope || isGuest) {
       runSessions = []; schedules = []; sessionsState = "idle"
+      schedulesRequest++; schedulesLoading = false; schedulesError = ""
+      workspaceSearchRequest++; searchController?.abort(); clearTimeout(workspaceSearchTimer)
+      workspaceResults = []; workspaceCursor = null; workspaceSearchError = ""; workspaceSearchLoading = false
+      automationRequestIds.clear(); automationAcceptedIds.clear(); automationMessages.clear(); expandedAutomations.clear(); runningSchedules.clear()
+      artPreview = null
       sessionsRequest++; connectorsRequest++
       sessionsLoading = false; connectorsLoading = false
       discord = { connected: false, configured: true }; discordLoaded = false; discordFailed = false
@@ -636,6 +735,7 @@ export const Console = clientEntry(import.meta.url, function Console(handle: Han
     sideOpenMobile = false
     if (!isOpen) open()
     goView("automations")
+    automationComposer = true
     setDraft("every day at 9am: ")
     say('Start with “every day at 9am:” or “every Monday at 9am:”, then say what the task should do.')
     refresh()
@@ -699,6 +799,7 @@ export const Console = clientEntry(import.meta.url, function Console(handle: Han
       if (!r.ok) {
         problem = reason(r, "Could not start that.")
       } else if (r.data.scheduled) {
+        automationComposer = false
         const when = scheduleWhen(r.data.scheduled)
         if (origin !== "task") pushAssistant(`Scheduled — ${when}: "${r.data.scheduled.prompt}". You can cancel it under Automations.`)
         else say(`Scheduled — ${when}.`)
@@ -1116,6 +1217,11 @@ export const Console = clientEntry(import.meta.url, function Console(handle: Han
     installConsoleCacheGuards()
     window.addEventListener(CONSOLE_CACHE_RESET, () => {
       identityEpoch++; opening = false; renderedScope = ""
+      schedulesRequest++; schedulesLoading = false; schedulesError = ""
+      workspaceSearchRequest++; searchController?.abort(); clearTimeout(workspaceSearchTimer)
+      workspaceResults = []; workspaceCursor = null; workspaceQuery = ""; workspaceSearchLoading = false; workspaceSearchError = ""
+      automationRequestIds.clear(); automationAcceptedIds.clear(); automationMessages.clear(); expandedAutomations.clear(); runningSchedules.clear()
+      artPreview = null
       close()
       userId = ""; cacheScope = ""; userPlan = null; userName = ""
       items = []; messages = []; chatId = ""; chatSynced = false
@@ -1164,11 +1270,13 @@ export const Console = clientEntry(import.meta.url, function Console(handle: Han
 
     const tick = setInterval(() => {
       if (document.hidden) return
+      if (isOpen && !isGuest && view === "automations" && Date.now() - schedulesAt > 10_000) void loadSchedules()
       for (const item of items) watch(item)
       poll()
     }, POLL_MS)
     handle.signal.addEventListener("abort", () => {
       clearInterval(tick)
+      searchController?.abort(); clearTimeout(workspaceSearchTimer)
       for (const id of [...streams.keys()]) closeStream(id)
       document.documentElement.style.overflow = ""
     })
@@ -1349,6 +1457,7 @@ export const Console = clientEntry(import.meta.url, function Console(handle: Han
     popup = ""
     menuOpen = false
     drawerSearch = ""
+    if (next === "workspace-search") void searchWorkspace()
     if (next === "automations") void loadSchedules()
     if (next === "plugins") void loadConnectors()
     refresh()
@@ -1746,62 +1855,85 @@ export const Console = clientEntry(import.meta.url, function Console(handle: Han
     </div>
   )
 
-  const automationsView = () => {
-    const picks = [0, 1, 2].map((i) => AUTO_IDEAS[(ideaSeed * 3 + i) % AUTO_IDEAS.length])
-    return (
-      <>
-        <div class="cx-auto">
-          <div class="cx-tiles" aria-hidden="true">
-            <span class="cx-tile">{ic(ICON.clock)}</span>
-            <span class="cx-tile">{ic(ICON.checklist)}</span>
-            <span class="cx-tile">{ic(ICON.calendar)}</span>
-          </div>
-          <h1 class="cx-serif">Automate anything with Controller</h1>
-          <p class="cx-lede">Run tasks on a daily or weekly schedule and get the results delivered automatically.</p>
-          <div class="cx-center">
-            <button class="cx-btn-dark" type="button" disabled={busy || chatBusy || uploading > 0} mix={on("click", createAutomation)}>
-              {ic(ICON.plus)}
-              Create
-            </button>
-          </div>
-          {schedules.length ? (
-            <div class="cx-auto-list" aria-label="Your automations">
-              <p class="cp-label">Your automations</p>
-              {schedules.map((s) => (
-                <div class="cx-auto-row" key={s.id}>
-                  <div>
-                    <p title={s.prompt}>{s.prompt}</p>
-                    <small>
-                      {scheduleWhen(s)} · next {new Date(s.next_run_at).toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })}
-                    </small>
-                  </div>
-                  <button class="op-cancel" type="button" disabled={cancellingSchedules.has(s.id)} aria-label={"Cancel automation: " + s.prompt} mix={on("click", () => deleteSchedule(s.id))}>
-                    Cancel
-                  </button>
-                </div>
-              ))}
-            </div>
-          ) : null}
-          <div class="cx-sugg-h">
-            <span>Suggested for you</span>
-            <button type="button" aria-label="Show other suggestions" mix={on("click", () => { ideaSeed++; refresh() })}>
-              {ic(ICON.shuffle)}
-            </button>
-          </div>
-          <div class="cx-sugg">
-            {picks.map((idea) => (
-              <button key={idea.title} type="button" mix={on("click", () => fillDraft(idea.prompt))}>
-                {ic(idea.icon)}
-                <b>{idea.title}</b>
-                <span>{idea.text}</span>
-              </button>
-            ))}
-          </div>
-        </div>
-        <div class="cx-auto-dock">{composer({ dock: true, auto: true })}</div>
-      </>
-    )
+  const workspaceSearchView = () => (
+    <div class="cx-page cx-workspace-search">
+      <h1 class="cx-page-h">Search workspace</h1>
+      <p class="cx-page-sub">Find saved conversations, runs and generated files.</p>
+      <div class="cx-field" style={{ marginTop: "20px" }}>
+        {ic(ICON.search)}
+        <input type="search" aria-label="Search sessions and artifacts" placeholder="Search sessions and artifacts" maxLength={200} value={workspaceQuery} mix={on("input", (event) => updateWorkspaceQuery(event.currentTarget.value))} />
+      </div>
+      <p class="cx-side-note">Searches saved titles, messages, run results, filenames and file contents. Newest matches appear first.</p>
+      {workspaceSearchError ? <p role="alert">{workspaceSearchError} <button class="cx-btn-line" type="button" mix={on("click", () => void searchWorkspace(workspaceSearchRetryMore))}>Retry</button></p> : null}
+      <div class="cx-workspace-results" aria-live="polite" aria-busy={workspaceSearchLoading ? "true" : "false"}>
+        {workspaceResults.map((result) => (
+          <button key={result.entryType + ":" + result.id} class="cx-workspace-result" type="button" disabled={busy || chatBusy} mix={on("click", () => {
+            if (result.entryType === "artifact" && result.runId) openArtifact({ name: result.title, href: `/api/controller/agent/output/${encodeURIComponent(result.runId)}/${encodeURIComponent(result.id)}` })
+            else openRunSession({ id: result.id, prompt: result.prompt, title: result.title, status: result.status, kind: result.entryType === "chat" ? "chat" : result.entryType === "blueprint" ? "blueprint" : "agent", ts: result.ts })
+          })}>
+            <small>{result.entryType === "artifact" ? "Artifact" : result.entryType === "chat" ? "Conversation" : "Run"} · {stamp(result.ts)}</small>
+            <b>{result.title}</b>
+            <span>{result.snippet}</span>
+          </button>
+        ))}
+        {workspaceSearchLoading ? <p role="status">Searching…</p> : !workspaceResults.length && !workspaceSearchError ? <p class="cx-side-note">{workspaceQuery.trim() ? "No matching sessions or artifacts." : "Your saved sessions and generated files will appear here."}</p> : null}
+      </div>
+      {workspaceCursor ? <button class="cx-btn-line" type="button" disabled={workspaceSearchLoading} mix={on("click", () => void searchWorkspace(true))}>Load more</button> : null}
+    </div>
+  )
+
+  const automationStatus = (status: string) => ({ queued: "Queued", planning: "Starting", processing: "Running", awaiting_approval: "Waiting", completed: "Completed", failed: "Failed", skipped: "Not started", cancelled: "Cancelled", interrupted: "Start status unknown", unavailable: "Run history removed" } as Record<string,string>)[status] ?? status
+  const openAutomationRun = (schedule: ScheduleItem, attempt: ScheduleAttempt) => {
+    if (attempt.runId) openRunSession({ id: attempt.runId, prompt: schedule.prompt, status: attempt.status, kind: attempt.runKind ?? "agent", ts: Date.parse(attempt.createdAt) })
   }
+  const automationsView = () => (
+    <div class="cx-page cx-automations-minimal">
+      <div class="cx-automation-toolbar">
+        <h1 class="cx-page-h">Automations</h1>
+        <span class="grow" />
+        <button class="cx-btn-line" type="button" disabled={schedulesLoading} mix={on("click", () => void loadSchedules())}>Refresh</button>
+        <button class="cx-btn-dark" type="button" disabled={busy || chatBusy || uploading > 0} mix={on("click", createAutomation)}>New automation</button>
+      </div>
+      <p class="cx-page-sub">Daily and weekly tasks. Next-run dates are shown in your local time.</p>
+      {automationComposer ? <section class="cx-automation-create" aria-label="Create automation">
+        <p class="cx-side-note">For example: every day at 9am: summarize the latest project updates.</p>
+        {composer({ auto: true })}
+        <button class="cx-btn-line" type="button" disabled={busy} mix={on("click", () => { automationComposer = false; refresh() })}>Close</button>
+      </section> : null}
+      {schedulesError ? <p role="alert">{schedulesError}</p> : null}
+      {schedulesLoading && !schedules.length ? <p role="status">Loading automations…</p> : null}
+      {!schedulesLoading && !schedules.length && !schedulesError ? <p class="cx-side-note">No automations yet. Create one to run a task on a schedule.</p> : null}
+      <div class="cx-auto-list" aria-label="Your automations">
+        {schedules.map((schedule) => {
+          const latest = schedule.recent?.[0]
+          const active = latest && activeScheduleAttempt(latest.status)
+          return <section class="cx-automation-item" key={schedule.id}>
+            <div class="cx-auto-row">
+              <div>
+                <p>{schedule.prompt}</p>
+                <small>{scheduleWhen(schedule)} ({schedule.tz}) · Next {new Date(schedule.next_run_at).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}</small>
+                {latest ? <small class="cx-automation-outcome">{automationStatus(latest.status)} · {stamp(Date.parse(latest.createdAt))}{latest.detail ? ` · ${latest.detail}` : ""}</small> : <small class="cx-automation-outcome">No recorded runs yet</small>}
+              </div>
+              <div class="cx-automation-actions">
+                <button class="cx-btn-line" type="button" disabled={runningSchedules.has(schedule.id) || Boolean(active) || cancellingSchedules.has(schedule.id)} mix={on("click", () => void runAutomation(schedule))}>{runningSchedules.has(schedule.id) ? "Starting…" : "Run now"}</button>
+                <button class="cx-btn-line" type="button" aria-expanded={expandedAutomations.has(schedule.id) ? "true" : "false"} mix={on("click", () => { if (expandedAutomations.has(schedule.id)) expandedAutomations.delete(schedule.id); else expandedAutomations.add(schedule.id); refresh() })}>History</button>
+                <button class="op-cancel" type="button" disabled={cancellingSchedules.has(schedule.id)} aria-label={"Delete automation: " + schedule.prompt} mix={on("click", () => void deleteSchedule(schedule.id))}>Delete</button>
+              </div>
+            </div>
+            {automationMessages.get(schedule.id) ? <p class="cx-side-note" role="status">{automationMessages.get(schedule.id)}</p> : null}
+            {latest?.status === "interrupted" ? <p class="cx-side-note">Check Sessions before starting another run; the previous start outcome is unknown.</p> : null}
+            {expandedAutomations.has(schedule.id) ? <div class="cx-automation-history">
+              {schedule.recent?.length ? schedule.recent.map((attempt) => <div key={attempt.id}>
+                <span>{automationStatus(attempt.status)} · {stamp(Date.parse(attempt.createdAt))} · {attempt.trigger === "manual" ? "Manual" : "Scheduled"}</span>
+                {attempt.detail ? <p>{attempt.detail}</p> : null}
+                {attempt.runId && attempt.status !== "unavailable" ? <button class="cx-btn-line" type="button" disabled={busy || chatBusy} mix={on("click", () => openAutomationRun(schedule,attempt))}>Open run</button> : null}
+              </div>) : <p class="cx-side-note">History starts with runs launched after this update.</p>}
+            </div> : null}
+          </section>
+        })}
+      </div>
+    </div>
+  )
 
   const artifactList = () => {
     const created = items.flatMap((item) =>
@@ -2067,6 +2199,10 @@ export const Console = clientEntry(import.meta.url, function Console(handle: Han
               </button>
               {isGuest ? null : (
                 <>
+              <button class="cx-nav-item" type="button" aria-current={view === "workspace-search" ? "page" : undefined} mix={on("click", () => goView("workspace-search"))}>
+                {ic(ICON.search)}
+                Search workspace
+              </button>
               <button class="cx-nav-item" type="button" aria-current={view === "automations" ? "page" : undefined} mix={on("click", () => goView("automations"))}>
                 {ic(ICON.bolt)}
                 Automations
@@ -2286,7 +2422,7 @@ export const Console = clientEntry(import.meta.url, function Console(handle: Han
             ) : null}
           </header>
           <div class="cx-body">
-            {view === "automations" ? automationsView() : view === "artifacts" ? artifactsView() : view === "plugins" ? pluginsView() : homeView() /* new views branch in here */}
+            {view === "workspace-search" ? workspaceSearchView() : view === "automations" ? automationsView() : view === "artifacts" ? artifactsView() : view === "plugins" ? pluginsView() : homeView() /* new views branch in here */}
           </div>
         </div>
         {artPreview ? (

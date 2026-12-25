@@ -53,10 +53,11 @@ Single Remix 3.5.0 app: marketing site + Console (Search, Computer, Automations,
 - Scheduled Cowork runs: typing a cadence ("every day at 9am: …", "every friday at 5pm …") in
   preview creates a `schedules` row instead of a plan (`app/lib/schedules.ts` parses it
   deterministically — never the model). `sweepSchedules()` (`app/lib/scheduler.ts`) runs every
-  minute from `server.ts`, claims each due row atomically (`claimSchedule` — first sweeper wins,
+  minute from `server.ts`, claims each due row and its launch receipt atomically (`claimScheduledAttempt` — first sweeper wins,
   safe on multiple instances), rebuilds a fresh plan through the normal pipeline, and starts the
   run inside the daily cap. Max 20 per user; bearer-key actor cannot schedule. `schedules` is in
-  `deleteAccountData`/`exportPersonalData`.
+  `deleteAccountData`/`exportPersonalData`. `schedule_attempts` records queued/planning/started/skipped/failed launches; run creation and linkage commit together before dispatch. Queued work is recovered by the sweep; unknown planning starts are not blindly retried. Manual POST `/api/controller/schedules/run` requires an owner-bound schedule and idempotency request ID, uses the same pipeline, and never changes cadence. Keep deduplication receipts for 30 days even when hiding finished history.
+- Workspace history search: GET `/api/controller/workspace/search?q=&cursor=` queries owner-scoped chats, agent runs, generated outputs (including parent ownership), and blueprint runs. Parameterized literal substring matching, 30-row descending keyset pages preserving microseconds, no persisted search cache. Responses carry the authenticated Console cache scope and client requests reject mismatches. UI lives in the Search workspace view; Automations is a minimal list with optional creation composer and latest-five outcomes.
 - Subagents: chosen by the MODEL, never the runner. On every plan the
   turn prompt advertises a `{"type":"delegate","instruction":string}` turn (`DELEGATE_NOTE` in
   `agent.ts`): the model writes a self-contained research brief and the runner hands it to a nested

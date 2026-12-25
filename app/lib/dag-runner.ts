@@ -263,6 +263,7 @@ export async function startBlueprintRun(opts: {
   inputs: Record<string, unknown>
   ctx: AgentToolContext
   resolveInputs?: BlueprintInputResolver
+  scheduleAttemptId?: string
 }): Promise<{ ok: true; run: DagRunRow } | { ok: false; status: number; detail: string }> {
   const blueprint = await pickBlueprint(opts.userId, opts.key)
   if (!blueprint) return { ok: false, status: 404, detail: `No active blueprint named "${opts.key}".` }
@@ -279,7 +280,7 @@ export async function startBlueprintRun(opts: {
       return { ok: false, status: 422, detail: `Could not find: ${resolved.unresolved.join(", ")}.` }
     inputs = resolved.inputs
   }
-  const run = await createRun(opts.userId, blueprint, inputs)
+  const run = await createRun(opts.userId, blueprint, inputs, opts.scheduleAttemptId)
   startDagRun(run.id, { ...opts.ctx, runId: run.id })
   return { ok: true, run }
 }

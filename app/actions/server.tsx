@@ -84,6 +84,10 @@ import {
 } from "../lib/plan-check.ts"
 import type { SystemStatus } from "../lib/frames.ts"
 
+import { searchText, readSearchCursor } from "../lib/workspace-search.ts"
+import { searchWorkspace, ownedSchedule, recentScheduleAttempts } from "../lib/workspace-store.ts"
+import { queueScheduleRun } from "../lib/scheduler.ts"
+
 const MAX_PROMPT = 5000
 const MAX_HISTORY = 8
 const MAX_SCHEDULES = 20
@@ -510,6 +514,46 @@ export async function connectorRequest(context: { request: Request }) {
     return Response.json({ detail: `Could not send your request right now. ${sent.reason ?? ""}`.trim() }, { status: 503 })
   }
   return Response.json({ ok: true })
+}
+
+const workspaceSearchLimiter = windowLimiter(60_000)
+const manualScheduleLimiter = windowLimiter(60_000)
+
+export async function workspaceSearch(context: { request: Request }) {
+  const actor = await actorOrDeny(context.request)
+  if (actor instanceof Response) return actor
+  if (actor === "agent") return Response.json({ detail: "Sign in to search your workspace." }, { status: 403 })
+  if (workspaceSearchLimiter.count(actor.id) >= 90) return consoleSnapshot(actor, { detail: "Search is busy. Try again shortly." }, { status: 429 })
+  workspaceSearchLimiter.hit(actor.id)
+  const url = new URL(context.request.url)
+  let cursor
+  try { cursor = readSearchCursor(url.searchParams.get("cursor")) }
+  catch { return consoleSnapshot(actor, { detail: "Invalid search cursor." }, { status: 400 }) }
+  try {
+    return consoleSnapshot(actor, await searchWorkspace(actor.id, searchText(url.searchParams.get("q") ?? ""), cursor))
+  } catch (error) {
+    console.error("workspace search failed:", error)
+    return consoleSnapshot(actor, { detail: "Could not search your workspace. Try again." }, { status: 503 })
+  }
+}
+
+export async function schedulesRun(context: { request: Request }) {
+  const actor = await actorOrDeny(context.request)
+  if (actor instanceof Response) return actor
+  if (actor === "agent") return Response.json({ detail: "Sign in to run an automation." }, { status: 403 })
+  const body = await readJson(context.request)
+  if (typeof body.id !== "string" || body.id.length > 100 || typeof body.requestId !== "string" || !/^[a-zA-Z0-9-]{16,64}$/.test(body.requestId)) return Response.json({ detail: "An automation and request ID are required." }, { status: 400 })
+  if (manualScheduleLimiter.count(actor.id) >= 5) return Response.json({ detail: "Wait a minute before starting another automation." }, { status: 429 })
+  try {
+    const row = await ownedSchedule(actor.id, body.id)
+    if (!row) return Response.json({ detail: "Automation not found." }, { status: 404 })
+    manualScheduleLimiter.hit(actor.id)
+    const attemptId = await queueScheduleRun(row, "manual:" + body.requestId, "manual")
+    return Response.json({ attemptId }, { status: 202, headers: { "cache-control": "no-store" } })
+  } catch (error) {
+    console.error("manual schedule launch failed:", error)
+    return Response.json({ detail: "Could not start this automation. Try again." }, { status: 503 })
+  }
 }
 
 export async function sessionsList(context: { request: Request }) {
@@ -1206,10 +1250,11 @@ export async function schedulesList(context: { request: Request }) {
   if (actor instanceof Response) return actor
   if (actor === "agent") return consoleSnapshot(actor, { schedules: [] })
   try {
-    const schedules = await listSchedulesFor(actor.id)
+    const [schedules, attempts] = await Promise.all([listSchedulesFor(actor.id), recentScheduleAttempts(actor.id)])
     return consoleSnapshot(actor, {
       schedules: schedules.map((s) => ({
         id: s.id,
+        recent: attempts[s.id] ?? [],
         prompt: s.prompt,
         kind: s.kind,
         run_at: s.run_at,

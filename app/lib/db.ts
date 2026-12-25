@@ -283,6 +283,22 @@ const DDL = [
       PRIMARY KEY (run_id, node_id)
     )
   `,
+  `CREATE TABLE IF NOT EXISTS schedule_attempts (
+    id text PRIMARY KEY,
+    user_id text NOT NULL REFERENCES "user"(id) ON DELETE CASCADE,
+    schedule_id text NOT NULL REFERENCES schedules(id) ON DELETE CASCADE,
+    request_key text NOT NULL,
+    trigger_source text NOT NULL,
+    status text NOT NULL DEFAULT 'queued',
+    hidden boolean NOT NULL DEFAULT false,
+    detail text,
+    run_id text,
+    run_kind text,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    updated_at timestamptz NOT NULL DEFAULT now(),
+    UNIQUE (user_id,schedule_id,request_key)
+  )`,
+  `CREATE INDEX IF NOT EXISTS schedule_attempts_recent ON schedule_attempts (user_id,schedule_id,created_at DESC)`,
 ]
 
 export async function initDb() {
@@ -371,6 +387,7 @@ export async function expireTrials() {
  */
 export async function purgeStale() {
   await db.exec(sql`DELETE FROM "session" WHERE "expiresAt" < now()`)
+  await db.exec(sql`DELETE FROM schedule_attempts WHERE created_at < now() - interval '30 days'`)
   await db.exec(sql`DELETE FROM chat_sessions WHERE updated_at < now() - interval '30 days'`)
   await db.exec(sql`DELETE FROM "verification" WHERE "expiresAt" < now()`)
   await db.exec(sql`DELETE FROM signup_attempts WHERE created_at < now() - interval '24 hours'`)
@@ -765,6 +782,10 @@ export async function activeRunIdsFor(userId: string): Promise<string[]> {
 // Deletes the person's run history (prompts, plans, step logs and results). Runs that are still going are kept
 // unless the caller has already cancelled them. Returns how many rows went.
 export async function deleteFinishedRunsFor(userId: string): Promise<number> {
+  // Keep bounded deduplication receipts, but hide cleared terminal history. Active work stays visible.
+  await db.exec(sql`UPDATE schedule_attempts a SET hidden=true,detail=NULL WHERE a.user_id=${userId} AND a.status NOT IN ('queued','planning') AND NOT EXISTS (SELECT 1 FROM runs r WHERE r.id=a.run_id AND r.user_id=a.user_id AND r.status IN ('processing','awaiting_approval')) AND NOT EXISTS (SELECT 1 FROM dag_runs d WHERE d.id=a.run_id AND d.user_id=a.user_id AND d.status IN ('processing','awaiting_approval'))`)
+  await db.exec(sql`DELETE FROM dag_run_nodes WHERE run_id IN (SELECT id FROM dag_runs WHERE user_id=${userId} AND status NOT IN ('processing','awaiting_approval'))`)
+  await db.exec(sql`DELETE FROM dag_runs WHERE user_id=${userId} AND status NOT IN ('processing','awaiting_approval')`)
   await db.exec(sql`DELETE FROM chat_sessions WHERE user_id = ${userId}`)
   const rows = await select<{ id: string }>(sql`
     DELETE FROM runs
@@ -777,6 +798,7 @@ export async function deleteFinishedRunsFor(userId: string): Promise<number> {
 export interface PersonalExport {
   account: Record<string, unknown> | null
   discord: Record<string, unknown> | null
+  scheduleAttempts: Record<string, unknown>[]
   schedules: Record<string, unknown>[]
   conversations: Record<string, unknown>[]
   runs: Record<string, unknown>[]
@@ -819,7 +841,8 @@ export async function exportPersonalData(userId: string): Promise<PersonalExport
     SELECT id, run_id, name, size, content, created_at FROM run_outputs
     WHERE user_id = ${userId} ORDER BY created_at DESC LIMIT 1000
   `)
-  return { account: account[0] ?? null, discord: discord[0] ?? null, schedules, conversations, runs: runRows, credits, uploads, outputs }
+  const scheduleAttempts = await select(sql`SELECT id,schedule_id,trigger_source,status,detail,run_id,run_kind,created_at,updated_at FROM schedule_attempts WHERE user_id = ${userId} ORDER BY created_at DESC LIMIT 1000`)
+  return { account: account[0] ?? null, discord: discord[0] ?? null, scheduleAttempts, schedules, conversations, runs: runRows, credits, uploads, outputs }
 }
 
 // Removes the account and everything keyed to it, in one transaction. Sessions and linked login accounts go with

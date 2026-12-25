@@ -58,7 +58,7 @@ export function DocsPage() {
 
         <h2 id="console">The Console</h2>
         <p>
-          The Console opens over any page. The sidebar holds Automations, Artifacts, Connectors and your recent
+          The Console opens over any page. The sidebar holds Search workspace, Automations, Artifacts, Connectors and your recent
           Sessions; the main area is a conversation. Signed-in conversations are saved to your account under Sessions for
           30 days after their last message, so you can reopen them on another device.
         </p>
@@ -216,6 +216,8 @@ export function DocsPage() {
           events, editing documents) precisely. Connect and disconnect apps any time in Settings.
         </p>
 
+        <p>Search workspace finds saved conversation titles and messages, run results, and generated filenames and file contents across your account, not just the recent Sessions list. Results open the original session or file. It does not search unsaved guest history or expired records.</p>
+
         <h2 id="schedules">Scheduled runs</h2>
         <p>
           Type a cadence into the goal box — "every day at 9am: check the #announcements channel for questions" or
@@ -224,6 +226,8 @@ export function DocsPage() {
           A due schedule may not start work if no eligible plan is active, planning produces no executable action, or
           required references cannot be resolved. Plan limits still apply. You can have up to 20 schedules and manage them in the Console.
         </p>
+
+        <p>The Automations tab shows a compact list with each task, cadence, next run, and latest outcome. New automation opens the creation box only when needed. Run now starts the same task with the usual plan, permission, and AI-credit checks, without changing its next scheduled run. History expands the five most recent attempts from the last 30 days, including skipped starts and failures, and links to available runs. Tracking starts with launches after this update. If a start outcome is unknown, check Sessions before launching again.</p>
 
         <h2 id="safety">Safety</h2>
         <ul>
