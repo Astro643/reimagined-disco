@@ -1,3 +1,4 @@
+import { STORAGE_CHOICE_KEY } from "./shared.ts"
 import { createIndexedDbPersistence, type SnapshotPersistence } from "./indexed-db.ts"
 
 // Display data only, shown at once while a fresh copy loads. Never use these snapshots for authorization or billing.
@@ -40,7 +41,7 @@ export function consoleCacheScope(userId: unknown, sessionId: unknown): string {
   return typeof userId === "string" && userId && typeof sessionId === "string" && sessionId ? `${userId}:${sessionId}` : ""
 }
 
-export function createConsoleCache(storage?: CacheStorage, now: () => number = Date.now, persistence: SnapshotPersistence | undefined = storage ? undefined : createIndexedDbPersistence()) {
+export function createConsoleCache(storage?: CacheStorage, now: () => number = Date.now, persistence: SnapshotPersistence | undefined = storage ? undefined : createIndexedDbPersistence(), allowDisk: () => boolean = () => true) {
   let hydration: Promise<void> = Promise.resolve()
   let scope = ""
   let generation = 0
@@ -63,6 +64,11 @@ export function createConsoleCache(storage?: CacheStorage, now: () => number = D
   }
   const persist = () => {
     if (!scope) return
+    if (!allowDisk()) {
+      // Essential only: keep snapshots in memory and leave nothing on the device.
+      try { void persistence?.clear(); disk()?.removeItem(key()) } catch {}
+      return
+    }
     try {
       // Artifacts are memory-only; search, chats, credentials and billing are never accepted.
       const safe = Object.fromEntries(Object.entries(entries).filter(([path]) => path !== CONSOLE_CACHE_PATHS[4]))
@@ -133,4 +139,6 @@ export function createConsoleCache(storage?: CacheStorage, now: () => number = D
   return { select, ready, flush, read, write, ticket, current, sameIdentity, invalidate, clear }
 }
 
-export const consoleCache = createConsoleCache()
+export const consoleCache = createConsoleCache(undefined, Date.now, createIndexedDbPersistence(), () => {
+  try { return localStorage.getItem(STORAGE_CHOICE_KEY)?.endsWith(":all") === true } catch { return false }
+})

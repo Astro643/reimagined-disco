@@ -182,3 +182,11 @@ html{scroll-padding-top:92px}
 .cx .cx-page .cx-empty b,.cx .cx-page .cx-empty-big h3{display:block;font-size:18px;font-weight:500;color:var(--cx-ink)}
 .cx .cx-page .cx-empty p,.cx .cx-page .cx-empty-big p{max-width:400px;margin:6px auto 18px;font-size:14px;color:var(--cx-muted);text-wrap:balance}
 .cx .cx-workspace-results:has(> .cx-empty),.cx .cx-automations-minimal .cx-auto-list:not(:has(*)){border-top:0}
+
+/* Guest cookie choice: a small card in the bottom right corner, above the dock on narrow screens. */
+.cx .cx-guest-card.cx-consent,.cx .cx-hero .cx-guest-card.cx-consent{position:fixed;right:16px;bottom:16px;z-index:60;width:min(320px,calc(100% - 32px));margin:0;padding:16px;text-align:left;box-shadow:0 12px 32px -8px rgba(0,0,0,.18)}
+.cx .cx-hero .cx-consent.cx-guest-card h2{font-size:15px;margin:0 0 4px}
+.cx .cx-consent .cx-guest-actions{margin-top:8px}
+.cx .cx-consent .cx-guest-actions button{flex:1;justify-content:center}
+@media (max-width:860px){.cx .cx-guest-card.cx-consent,.cx .cx-hero .cx-guest-card.cx-consent{bottom:calc(88px + env(safe-area-inset-bottom,0px))}}
+.cx .cx-consent .cx-consent-reject{flex-basis:100%}

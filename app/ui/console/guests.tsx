@@ -37,15 +37,11 @@ export function createGuests(deps: GuestsDeps) {
     setTimeout(focusInput, 30)
   }
   const consentCard = () => (
-    <section class="cx-guest-card" aria-labelledby="cx-consent-h">
-      <h2 id="cx-consent-h">Cookies, before you start</h2>
+    <section class="cx-guest-card cx-consent" aria-labelledby="cx-consent-h">
+      <h2 id="cx-consent-h">Cookies</h2>
       <p>
-        Essential storage keeps the site working. If you accept, we also set one small cookie (a random id, nothing about
-        you) so your {GUEST_FREE} free messages are counted for this browser, and your chat stays on this device. If you
-        reject, we set no cookie, keep nothing on your device, and count your messages by network address instead.
-      </p>
-      <p class="cx-guest-fine">
-        Details are in the <a href="/privacy#cookies" target="_blank" rel="noopener">cookie policy</a>.
+        Accept to keep your chat on this device and count free messages with one small cookie. Reject and we count by
+        network address instead. <a href="/privacy#cookies" target="_blank" rel="noopener">Policy</a>
       </p>
       <div class="cx-guest-actions">
         <button class="cx-btn-dark" type="button" mix={on("click", () => chooseConsent("accepted"))}>Accept</button>

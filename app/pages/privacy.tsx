@@ -144,6 +144,10 @@ export function PrivacyPage() {
           (5 per 24 hours). Guests can talk but cannot start runs. Before your first message the Console asks you to accept
           or reject cookies, and remembers your choice in your browser.
         </p>
+        <p>
+          Signed-in users are asked too. Accept all saves chats and page data in your browser. Essential only keeps just
+          the sign-in cookie and your settings. Reject signs you out, because signing in needs the cookie.
+        </p>
         <ul>
           <li>
             <b>Essential.</b> A session cookie keeps you signed in. It is needed to run the Service and is not part of the

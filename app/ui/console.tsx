@@ -8,7 +8,7 @@ import { uploadLimitBytes } from "../lib/upload-limits.ts"
 import { CONSOLE_PATH } from "./paths.ts"
 
 import {
-  CHAT_ID_KEY, CHAT_KEY, CHAT_OWNER_KEY, CONSENT_KEY, DEBIT_LABELS, FINAL, GIVE_UP_MS,
+  CHAT_ID_KEY, CHAT_KEY, STORAGE_CHOICE_KEY, CHAT_OWNER_KEY, CONSENT_KEY, DEBIT_LABELS, FINAL, GIVE_UP_MS,
   GUEST_FREE, GUEST_IDEAS, IDEAS_ASK, IDEAS_DISCORD, IDEAS_TASK, LABELS, LEGACY_KEYS, MAX_ATTACH,
   MAX_CHAT_ITEMS, MAX_ITEMS, MODE_HINT_KEY, MODE_KEY, POLL_MS, SESSIONS_SHOWN,
   SLOW_API_MS, SLOW_POLL_MS, STORE_KEY,
@@ -187,6 +187,7 @@ export const Console = clientEntry(import.meta.url, function Console(handle: Han
     if (input?.isConnected) input.value = value
   }
   const save = () => {
+    if (!isGuest && storageChoice() !== "all") return
     itemsDirty = false
     store.save(
       STORE_KEY,
@@ -194,7 +195,52 @@ export const Console = clientEntry(import.meta.url, function Console(handle: Han
       MAX_ITEMS,
     )
   }
+  // Signed in: nothing is kept on the device until "Accept all".
+  let choiceOpen = false
+  const storageChoice = () => {
+    try {
+      const [id, choice] = (localStorage.getItem(STORAGE_CHOICE_KEY) ?? "").split(":")
+      return id === userId ? choice : ""
+    } catch { return "" }
+  }
+  const chooseStorage = (choice: "all" | "min") => {
+    try {
+      localStorage.setItem(STORAGE_CHOICE_KEY, `${userId}:${choice}`)
+      if (choice === "min") for (const key of [CHAT_KEY, STORE_KEY, CHAT_ID_KEY, CHAT_OWNER_KEY]) localStorage.removeItem(key)
+    } catch {}
+    if (choice === "min") consoleCache.clear()
+    else { saveChat(); save() }
+    choiceOpen = false
+    refresh()
+    setTimeout(focusInput, 30)
+  }
+  // Signing in needs the session cookie, so refusing everything means signing out.
+  const rejectStorage = () => {
+    try { for (const key of [CHAT_KEY, STORE_KEY, CHAT_ID_KEY, CHAT_OWNER_KEY, STORAGE_CHOICE_KEY]) localStorage.removeItem(key) } catch {}
+    consoleCache.clear()
+    const form = document.createElement("form")
+    form.method = "post"
+    form.action = "/logout"
+    document.body.append(form)
+    form.submit()
+  }
+  const storageCard = () => !isGuest && loaded && userId && (choiceOpen || !storageChoice()) ? (
+    <section class="cx-guest-card cx-consent" aria-labelledby="cx-storage-h">
+      <h2 id="cx-storage-h">Cookies and storage</h2>
+      <p>
+        A sign-in cookie is required. Accept all also saves chats and page data in this browser so pages open faster.{" "}
+        <a href="/privacy#cookies" target="_blank" rel="noopener">Policy</a>
+      </p>
+      <div class="cx-guest-actions">
+        <button class="cx-btn-dark" type="button" mix={on("click", () => chooseStorage("all"))}>Accept all</button>
+        <button class="cx-btn-line" type="button" mix={on("click", () => chooseStorage("min"))}>Essential only</button>
+        <button class="cx-btn-line cx-consent-reject" type="button" mix={on("click", rejectStorage)}>Reject and sign out</button>
+      </div>
+    </section>
+  ) : null
+
   const saveChat = () => {
+    if (!isGuest && storageChoice() !== "all") return
     // A guest who rejected cookies keeps nothing on this device.
     if (isGuest && consent !== "accepted") return
     store.save(CHAT_KEY, messages, MAX_CHAT_ITEMS)
@@ -1668,7 +1714,7 @@ export const Console = clientEntry(import.meta.url, function Console(handle: Han
   // The message box, shared by the home page and the Automations page.
   const composer = (o: { dock?: boolean; auto?: boolean } = {}) => {
     // A guest chooses about cookies first (the choice decides how their free messages are counted).
-    const guestLocked = isGuest && loaded && !consent
+    const guestLocked = loaded && (isGuest ? !consent : Boolean(userId) && !storageChoice())
     const inputDisabled = chatBusy || busy || guestLocked
     const value = draft().trim()
     // Search has no shell to open files with; attaching is for tasks that can use files
@@ -1676,7 +1722,7 @@ export const Console = clientEntry(import.meta.url, function Console(handle: Han
     const canAttach = (userPlan === "trial" || userPlan === "free") && (view === "automations" || view === "home")
     const dir = o.dock ? "up" : "down"
     const placeholder = guestLocked
-      ? "Choose a cookie option below to start"
+      ? "Choose a cookie option to start"
       : isGuest
         ? "Ask anything about Controller…"
         : view === "home" && mode === "computer"
@@ -1800,6 +1846,12 @@ export const Console = clientEntry(import.meta.url, function Console(handle: Han
                           <span>Skills</span>
                           {ic(ICON.right, "cx-chev-r")}
                         </button>
+                        {isGuest ? null : (
+                          <button class="cx-item" type="button" role="menuitem" mix={on("click", () => { choiceOpen = true; menuOpen = false; refresh() })}>
+                            {ic(ICON.check)}
+                            <span>Cookie choice</span>
+                          </button>
+                        )}
                         <button class="cx-item" type="button" role="menuitem" mix={on("click", openConnectors)}>
                           {ic(ICON.plug)}
                           <span>Connectors</span>
@@ -1966,6 +2018,8 @@ export const Console = clientEntry(import.meta.url, function Console(handle: Han
           <div class="cx-compose-dock">
             {guestBlock() ?? composer({ dock: true })}
             {guestConsent()}
+          {storageCard()}
+            {storageCard()}
             {guestNote()}
           </div>
         </div>

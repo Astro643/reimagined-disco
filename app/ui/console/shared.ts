@@ -236,3 +236,6 @@ export interface ConsoleViewer {
 }
 
 export const GUEST_IDEAS = ["What can Controller do?", "What is Code?", "What does the Trial include?", "Is my data safe?"]
+
+// A signed-in person's storage choice, saved as "<userId>:all" or "<userId>:min".
+export const STORAGE_CHOICE_KEY = "controller_storage_choice_v1"
