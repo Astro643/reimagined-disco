@@ -10,7 +10,7 @@ const STEP_ORDER = ["workspace", "model", "ready"] as const
 
 // Facts about Controller that aren't obvious from the UI — one rotates through the 50–94% stage.
 const FACTS = [
-  "Your sessions, automations, artifacts and connections are being loaded into a short-lived cache on this tab.",
+  "Recent session summaries, automations and connections are cached briefly on this device. Artifact galleries stay in memory.",
   "Cached lists appear first on your next page, then refresh in the background.",
   "The cache is scoped to your account and login session, and is cleared on sign-out.",
   "Credit balances and live run status still come from the server.",
@@ -107,7 +107,8 @@ export const Provision = clientEntry(import.meta.url, function Provision(handle:
     void Promise.allSettled(CONSOLE_CACHE_PATHS.map(async (path) => {
       try { await api(path, { signal: warmController.signal, timeout: 4000 }) }
       finally { settled++; target = 10 + Math.round(80 * settled / CONSOLE_CACHE_PATHS.length) }
-    })).finally(() => {
+    })).finally(async () => {
+      await consoleCache.flush()
       clearTimeout(warmTimeout)
       handle.signal.removeEventListener("abort", stopWarmup)
       warmDone = true

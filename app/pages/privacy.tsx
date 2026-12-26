@@ -200,10 +200,12 @@ export function PrivacyPage() {
         </p>
 
         <p>
-          For signed-in users, this tab can keep session-list summaries, schedules, connector availability and
-          Discord connection details in session storage for up to two minutes. Setup warms these lists; the Console
+          For signed-in users, this device can keep session-list summaries, schedules, connector availability and
+          Discord connection details in IndexedDB and session storage. Snapshots are usable for up to two minutes;
+          expired records are discarded when the cache is next opened or read. Setup warms these lists, and the Console
           shows them while refreshing from the server. Snapshots are scoped to the account and login session and
-          cleared on sign-out. This cache does not contain full conversations, tool outputs or credit balances.
+          cleared on sign-out or account deletion. Browser storage may be unavailable or cleared at any time.
+          This cache does not contain full conversations, artifact galleries, search results, tool outputs or credit balances.
         </p>
 
         <h2>Security</h2>

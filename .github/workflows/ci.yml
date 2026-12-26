@@ -31,3 +31,41 @@ jobs:
       - run: npm ci
       - run: npm run typecheck
       - run: npm test
+
+  browser-journeys:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: test-only
+          POSTGRES_DB: controller_e2e
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d controller_e2e"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      E2E_DATABASE_URL: postgres://postgres:test-only@127.0.0.1:5432/controller_e2e
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      # Test tooling only; keep the application dependency graph and lockfile unchanged.
+      - run: npm install --no-save --package-lock=false @playwright/test@1.57.0
+      - run: npx playwright install --with-deps chromium
+      - run: npx playwright test --config=playwright.config.mjs
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: browser-journey-report
+          path: |
+            playwright-report/
+            test-results/
+          retention-days: 7

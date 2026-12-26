@@ -50,6 +50,11 @@ export function DocsPage() {
         </p>
         <p>To limit abuse, no more than three accounts may be created from the same network in any 24-hour period.</p>
         <p>If you need help, ask in Search. It can answer questions about Controller and your setup.</p>
+        <p>Setup briefly caches recent session summaries, automations and connection lists in IndexedDB on this device.
+          The Console rechecks the server when it opens. This is a display cache, not offline execution; actions,
+          permissions, credit balances and live run status still require the server. The cache is scoped to your
+          account and login session, expires after two minutes, and is cleared on sign-out. Artifact galleries
+          and workspace search results are not persisted. If storage is unavailable, the Console continues without it.</p>
         <p>
           You can try Search without an account: the Console opens as soon as you visit, asks you to accept or reject
           cookies, and then lets you send 5 messages. Guests can talk but not run tasks; create a free account to keep
@@ -58,7 +63,7 @@ export function DocsPage() {
 
         <h2 id="console">The Console</h2>
         <p>
-          The Console opens over any page. The sidebar holds Search workspace, Automations, Artifacts, Connectors and your recent
+          The Console opens over any page. The dock at the bottom holds Search workspace, Automations, Artifacts, Connectors and your recent
           Sessions; the main area is a conversation. Signed-in conversations are saved to your account under Sessions for
           30 days after their last message, so you can reopen them on another device.
         </p>
@@ -85,7 +90,7 @@ export function DocsPage() {
             <b>Connectors.</b> A searchable catalogue of apps you can connect, with the popular ones first.
           </li>
           <li>
-            <b>Sessions.</b> Saved conversations and every run are listed in the sidebar. Search them, reopen one, rename it or
+            <b>Sessions.</b> Saved conversations and every run are listed under Sessions in the bottom dock. Search them, reopen one, rename it or
             delete it.
           </li>
         </ul>

@@ -9,3 +9,8 @@ browser-test/
 
 # LiteRT-LM WASM runtime, copied from node_modules by scripts/copy-litert-wasm.mjs
 public/litert-wasm/
+
+# Browser test output and captured test-only mail
+.e2e-mails.jsonl
+playwright-report/
+test-results/

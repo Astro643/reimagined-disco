@@ -10,7 +10,7 @@ import { CONSOLE_PATH } from "./paths.ts"
 import {
   CHAT_ID_KEY, CHAT_KEY, CHAT_OWNER_KEY, CONSENT_KEY, DEBIT_LABELS, FINAL, GIVE_UP_MS,
   GUEST_FREE, GUEST_IDEAS, IDEAS_ASK, IDEAS_DISCORD, IDEAS_TASK, LABELS, LEGACY_KEYS, MAX_ATTACH,
-  MAX_CHAT_ITEMS, MAX_ITEMS, MODE_HINT_KEY, MODE_KEY, POLL_MS, SESSIONS_SHOWN, SIDE_KEY,
+  MAX_CHAT_ITEMS, MAX_ITEMS, MODE_HINT_KEY, MODE_KEY, POLL_MS, SESSIONS_SHOWN,
   SLOW_API_MS, SLOW_POLL_MS, STORE_KEY,
   STREAM_RETRY_MS, STREAM_SAFETY_POLL_MS, SESSION_RETRY_MS, TOOLS_KEY, centsMoney, connectorBlurb,
   fmtSize, mergeRunStep, scheduleWhen, stamp,
@@ -18,6 +18,7 @@ import {
   type DiscordStatus, type Mode, type OpItem, type Popup, type PreviewData,
   type RunSession, type ScheduleItem, type View,
 } from "./console/shared.ts"
+import { SKILLS } from "./console/skills.ts"
 import { ICON, ic } from "./console/icons.tsx"
 import { createRuns } from "./console/runs.ts"
 import { createGuests } from "./console/guests.tsx"
@@ -97,8 +98,7 @@ export const Console = clientEntry(import.meta.url, function Console(handle: Han
   let artifactsTimer: ReturnType<typeof setTimeout> | undefined
   let previewController: AbortController | undefined
   let previewRequest = 0
-  let sideCollapsed = false
-  let sideOpenMobile = false
+  let sessionsOpen = false
   let sessionsExpanded = false
   let userName = boot?.name ?? ""
   let ideaSeed = 0
@@ -135,7 +135,7 @@ export const Console = clientEntry(import.meta.url, function Console(handle: Han
   let menuOpen = false
   let plusBtn: HTMLButtonElement | undefined
 
-  let menuView: "main" | "connectors" = "main"
+  let menuView: "main" | "connectors" | "skills" = "main"
   let connectors: { state: "idle" | "loading" | "ready" | "error"; enabled: boolean; canRequest: boolean; items: ConnectorItem[] } = {
     state: "idle",
     enabled: true,
@@ -351,7 +351,6 @@ export const Console = clientEntry(import.meta.url, function Console(handle: Han
     const { mode: savedMode, side, hint } = r.data.prefs
     if (savedMode) mode = savedMode
     else savePrefs({ mode })
-    if (side) sideCollapsed = side === "collapsed"
     if (hint) computerHint = false
     refresh()
   }
@@ -684,7 +683,7 @@ export const Console = clientEntry(import.meta.url, function Console(handle: Han
   }
 
   // Everything that happens once the Console is showing and the visitor is known.
-  const begin = () => {
+  const begin = async () => {
     returnTo = document.activeElement instanceof HTMLElement ? document.activeElement : null
     document.documentElement.style.overflow = "hidden"
     if (renderedScope !== cacheScope || isGuest) {
@@ -718,6 +717,9 @@ export const Console = clientEntry(import.meta.url, function Console(handle: Han
     }
     // Only server-authenticated account/session scopes can unlock private snapshots.
     consoleCache.select(cacheScope)
+    const cacheIdentity = consoleCache.ticket()
+    await consoleCache.ready()
+    if (!consoleCache.sameIdentity(cacheIdentity) || handle.signal.aborted) return
     const cachedSessions = consoleCache.read<{ sessions: RunSession[] }>("/api/controller/sessions")
     const cachedSchedules = consoleCache.read<{ schedules: ScheduleItem[] }>("/api/controller/schedules")
     const cachedConnectors = consoleCache.read<{ enabled: boolean; canRequest?: boolean; items: ConnectorItem[] }>("/api/controller/connectors")
@@ -790,7 +792,7 @@ export const Console = clientEntry(import.meta.url, function Console(handle: Han
     isOpen = false
     menuOpen = false
     popup = ""
-    sideOpenMobile = false
+    sessionsOpen = false
     document.documentElement.style.overflow = ""
     refresh()
     if (returnTo?.isConnected) returnTo.focus()
@@ -819,7 +821,7 @@ export const Console = clientEntry(import.meta.url, function Console(handle: Han
   const createAutomation = () => {
     if (busy || chatBusy || uploading) return
     selectedSessionId = ""
-    sideOpenMobile = false
+    sessionsOpen = false
     if (!isOpen) open()
     goView("automations")
     automationComposer = true
@@ -1232,7 +1234,7 @@ export const Console = clientEntry(import.meta.url, function Console(handle: Han
     const show = (saved: NonNullable<Awaited<ReturnType<typeof fetchChat>>["data"]["messages"]>) => {
       selectedSessionId = ""
       drawerOpen = false
-      sideOpenMobile = false
+      sessionsOpen = false
       view = "home"
       say("")
       showChat(session.id, saved)
@@ -1414,8 +1416,8 @@ export const Console = clientEntry(import.meta.url, function Console(handle: Han
           } else if (popup) {
             popup = ""
             refresh()
-          } else if (sideOpenMobile) {
-            sideOpenMobile = false
+          } else if (sessionsOpen) {
+            sessionsOpen = false
             refresh()
           } else if (drawerOpen) closeDrawer()
           else if (isOpen && menuOpen) closeMenu(true)
@@ -1543,7 +1545,7 @@ export const Console = clientEntry(import.meta.url, function Console(handle: Han
 
   const goView = (next: View) => {
     view = next
-    sideOpenMobile = false
+    sessionsOpen = false
     popup = ""
     menuOpen = false
     drawerSearch = ""
@@ -1555,22 +1557,44 @@ export const Console = clientEntry(import.meta.url, function Console(handle: Han
     if (next === "home") setTimeout(focusInput, 30)
   }
 
+  // Keeps anything already typed: it becomes the text the skill works on.
+  const useSkill = (prompt: string) => {
+    const typed = chatDraft.trim()
+    menuOpen = false
+    if (view !== "automations") goView("home")
+    setDraft((prompt + typed).slice(0, 2000))
+    refresh()
+    setTimeout(focusInput, 30)
+  }
+
   const togglePopup = (next: Popup) => {
     popup = popup === next ? "" : next
     menuOpen = false
     refresh()
   }
 
-  const toggleSide = () => {
-    if (window.matchMedia("(max-width: 900px)").matches) sideOpenMobile = !sideOpenMobile
-    else {
-      sideCollapsed = !sideCollapsed
-      try {
-        localStorage.setItem(SIDE_KEY, sideCollapsed ? "collapsed" : "open")
-      } catch {}
-      savePrefs({ side: sideCollapsed ? "collapsed" : "open" })
-    }
+  const toggleSessions = () => {
+    sessionsOpen = !sessionsOpen
     refresh()
+  }
+
+  // Alternating the name restarts the stretch animation each time the highlight moves.
+  let dockLast = -1
+  let dockSide = ""
+  const dockFlow = (at: number) => {
+    if (at !== dockLast) {
+      if (dockLast >= 0) dockSide = dockSide === "a" ? "b" : "a"
+      dockLast = at
+    }
+    return dockSide
+  }
+
+  // Slot the glass highlight sits under; slot 0 is the "back to the site" button.
+  const dockIndex = () => {
+    if (isGuest) return view === "home" ? 1 : -1
+    if (sessionsOpen) return 6
+    const at = ["home", "workspace-search", "automations", "artifacts", "plugins"].indexOf(view)
+    return at < 0 ? -1 : at + 1
   }
 
   const fillDraft = (text: string) => {
@@ -1632,7 +1656,7 @@ export const Console = clientEntry(import.meta.url, function Console(handle: Han
     const value = draft().trim()
     // Search has no shell to open files with; attaching is for tasks that can use files
     // (Automations, and the Computer mode on the main screen).
-    const canAttach = (userPlan === "trial" || userPlan === "free") && (view === "automations" || (view === "home" && mode === "computer"))
+    const canAttach = (userPlan === "trial" || userPlan === "free") && (view === "automations" || view === "home")
     const dir = o.dock ? "up" : "down"
     const placeholder = guestLocked
       ? "Choose a cookie option below to start"
@@ -1693,7 +1717,7 @@ export const Console = clientEntry(import.meta.url, function Console(handle: Han
                 <button
                   class="cx-plus"
                   type="button"
-                  aria-label="Tools and connectors"
+                  aria-label="Skills, connectors and files"
                   aria-haspopup="menu"
                   aria-expanded={menuOpen ? "true" : "false"}
                   mix={[
@@ -1713,7 +1737,7 @@ export const Console = clientEntry(import.meta.url, function Console(handle: Han
                   {ic(ICON.plus)}
                 </button>
                 {menuOpen ? (
-                  <div class={"cx-menu " + dir + (menuView === "connectors" ? " wide" : "")} role="menu" aria-label="Tools and connectors">
+                  <div class={"cx-menu " + dir + (menuView === "connectors" ? " wide" : "")} role="menu" aria-label="Skills, connectors and files">
                     {menuView === "connectors" ? (
                       <>
                         <button class="cx-item" type="button" mix={on("click", () => { menuView = "main"; refresh() })}>
@@ -1739,15 +1763,36 @@ export const Console = clientEntry(import.meta.url, function Console(handle: Han
                           {ic(ICON.right, "cx-chev-r")}
                         </a>
                       </>
+                    ) : menuView === "skills" ? (
+                      <>
+                        <button class="cx-item" type="button" mix={on("click", () => { menuView = "main"; refresh() })}>
+                          {ic(ICON.back)}
+                          <span>Skills</span>
+                        </button>
+                        <hr />
+                        {SKILLS.map((skill) => (
+                          <button key={skill.name} class="cx-item" type="button" role="menuitem" title={skill.text} mix={on("click", () => useSkill(skill.prompt))}>
+                            <span>{skill.name}</span>
+                          </button>
+                        ))}
+                      </>
                     ) : (
                       <>
+                        <button class="cx-item" type="button" role="menuitem" mix={on("click", () => { menuView = "skills"; refresh() })}>
+                          {ic(ICON.sparkle)}
+                          <span>Skills</span>
+                          {ic(ICON.right, "cx-chev-r")}
+                        </button>
                         <button class="cx-item" type="button" role="menuitem" mix={on("click", openConnectors)}>
                           {ic(ICON.plug)}
                           <span>Connectors</span>
                           {ic(ICON.right, "cx-chev-r")}
                         </button>
                         {canAttach ? (
-                          <button class="cx-item" type="button" role="menuitem" mix={on("click", () => fileInput?.click())}>
+                          <button class="cx-item" type="button" role="menuitem" mix={on("click", () => {
+                            if (view === "home" && mode === "search") setMode("computer")
+                            fileInput?.click()
+                          })}>
                             {ic(ICON.paperclip)}
                             <span>Add files</span>
                           </button>
@@ -2172,15 +2217,19 @@ export const Console = clientEntry(import.meta.url, function Console(handle: Han
             Manage connectors
           </a>
         </div>
+        {pluginTab === "skills" ? null : (
         <div class="cx-field">
           {ic(ICON.search)}
-          <input type="search" placeholder="Search connectors and skills" aria-label="Search connectors and skills" value={pluginSearch} mix={on("input", (event) => { pluginSearch = event.currentTarget.value; refresh() })} />
+          <input type="search" placeholder="Search connectors" aria-label="Search connectors" value={pluginSearch} mix={on("input", (event) => { pluginSearch = event.currentTarget.value; refresh() })} />
         </div>
+        )}
         <div class="cx-chiprow">
           <div class="cx-tabs" role="tablist" aria-label="Type">
             <button type="button" role="tab" aria-selected={pluginTab === "plugins" ? "true" : "false"} mix={on("click", () => { pluginTab = "plugins"; refresh() })}>Connectors</button>
             <button type="button" role="tab" aria-selected={pluginTab === "skills" ? "true" : "false"} mix={on("click", () => { pluginTab = "skills"; refresh() })}>Skills</button>
           </div>
+          {pluginTab === "skills" ? null : (
+            <>
           <span class="cx-sep" />
           <div class="cx-tabs" role="tablist" aria-label="Scope">
             <button type="button" role="tab" aria-selected={pluginScope === "discover" ? "true" : "false"} mix={on("click", () => { pluginScope = "discover"; refresh() })}>Discover</button>
@@ -2194,12 +2243,20 @@ export const Console = clientEntry(import.meta.url, function Console(handle: Han
             </select>
             {ic(ICON.down)}
           </label>
+            </>
+          )}
         </div>
         {pluginTab === "skills" ? (
-          <div class="cx-empty-big">
-            {ic(ICON.sparkle)}
-            <h3>Skills are not available yet</h3>
-            <p>Connectors and the Code tool are available in every task.</p>
+          <div class="cx-cards">
+            {SKILLS.map((skill) => (
+              <div key={skill.name} class="cx-card">
+                <div>
+                  <b>{skill.name}</b>
+                  <p>{skill.text}</p>
+                </div>
+                <button class="cx-btn-line" type="button" aria-label={"Use " + skill.name} mix={on("click", () => useSkill(skill.prompt))}>Use</button>
+              </div>
+            ))}
           </div>
         ) : (
           <>
@@ -2261,7 +2318,7 @@ export const Console = clientEntry(import.meta.url, function Console(handle: Han
     const search = drawerSearch.trim().toLowerCase()
     const visibleSessions = runSessions.filter((session) => !search || sessionName(session).toLowerCase().includes(search))
     const shownSessions = sessionsExpanded || search ? visibleSessions : visibleSessions.slice(0, SESSIONS_SHOWN)
-    const rootClass = "cx" + (loaded ? " ready" : "") + (isOpen ? " open" : "") + (sideCollapsed ? " collapsed" : "") + (sideOpenMobile ? " side-open" : "")
+    const rootClass = "cx" + (loaded ? " ready" : "") + (isOpen ? " open" : "") + (sessionsOpen ? " sheet-open" : "")
     return (
       <div
         class={rootClass}
@@ -2288,53 +2345,8 @@ export const Console = clientEntry(import.meta.url, function Console(handle: Han
           }),
         ]}
       >
-        <aside class="cx-side" aria-label="Workspace">
-          <div class="cx-side-head">
-            <a class="cx-brand" href="/" mix={on("click", (event) => { event.preventDefault(); close() })} title="Back to the site">
-              <svg viewBox="0 0 24 24" aria-hidden="true">
-                <path d="M2.5 5h19L12 20.5z" fill="currentColor" />
-              </svg>
-              Controller
-            </a>
-          </div>
-          <div class="cx-side-scroll">
-            <nav class="cx-nav" aria-label="Primary">
-              <button class="cx-nav-item" type="button" disabled={busy || chatBusy || uploading > 0} mix={on("click", startNewSession)}>
-                {ic(ICON.plus)}
-                New session
-              </button>
-              {isGuest ? null : (
-                <>
-              <button class="cx-nav-item" type="button" aria-current={view === "workspace-search" ? "page" : undefined} mix={on("click", () => goView("workspace-search"))}>
-                {ic(ICON.search)}
-                Search workspace
-              </button>
-              <button class="cx-nav-item" type="button" aria-current={view === "automations" ? "page" : undefined} mix={on("click", () => goView("automations"))}>
-                {ic(ICON.bolt)}
-                Automations
-                {schedules.length ? <span class="cx-n">{schedules.length}</span> : null}
-              </button>
-              <button class="cx-nav-item" type="button" aria-current={view === "artifacts" ? "page" : undefined} mix={on("click", () => goView("artifacts"))}>
-                {ic(ICON.shapes)}
-                Artifacts
-              </button>
-              <button class="cx-nav-item" type="button" aria-current={view === "plugins" ? "page" : undefined} mix={on("click", () => goView("plugins"))}>
-                {ic(ICON.plug)}
-                Connectors
-              </button>
-                </>
-              )}
-            </nav>
-
-            {isGuest ? (
-              <div class="cx-guest-side">
-                <b>Try Controller free</b>
-                <p>Search is free for {GUEST_FREE} messages. An account adds runs, automations, connectors and a 30-day Trial.</p>
-                <a class="cx-btn-dark" href="/signup">Create a free account</a>
-                <a class="cx-btn-line" href="/login">Log in</a>
-              </div>
-            ) : (
-              <>
+        {sessionsOpen && !isGuest ? (
+          <section class="cx-sheet cx-glass" id="cx-sessions" aria-label="Sessions">
             <div class="cx-sec-head">
               <span>Sessions</span>
             </div>
@@ -2428,30 +2440,53 @@ export const Console = clientEntry(import.meta.url, function Console(handle: Han
                 {sessionsExpanded ? "Show fewer sessions" : "See all sessions"}
               </button>
             ) : null}
+          </section>
+        ) : null}
+        <div class="cx-scrim" mix={on("click", () => { sessionsOpen = false; refresh() })} />
+        <aside class="cx-dock-bar" aria-label="Workspace">
+          <nav class="cx-dock cx-glass" aria-label="Primary" style={{ "--cx-dock-at": String(dockIndex()) }}>
+            {dockIndex() < 0 ? null : <span class="cx-dock-thumb" data-flow={dockFlow(dockIndex())} aria-hidden="true" />}
+            <a class="cx-dock-item" href="/" aria-label="Back to the site" title="Back to the site" mix={on("click", (event) => { event.preventDefault(); close() })}>
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M2.5 5h19L12 20.5z" fill="currentColor" />
+              </svg>
+            </a>
+            <button class="cx-dock-item" type="button" aria-label="New session" title="New session" disabled={busy || chatBusy || uploading > 0} mix={on("click", startNewSession)}>
+              {ic(ICON.plus)}
+            </button>
+            {isGuest ? (
+              <>
+                <a class="cx-dock-text" href="/signup">Create a free account</a>
+                <a class="cx-dock-text" href="/login">Log in</a>
+              </>
+            ) : (
+              <>
+              <button class="cx-dock-item" type="button" aria-label="Search workspace" title="Search workspace" aria-current={!sessionsOpen && view === "workspace-search" ? "page" : undefined} mix={on("click", () => goView("workspace-search"))}>
+                {ic(ICON.search)}
+              </button>
+              <button class="cx-dock-item" type="button" aria-label="Automations" title="Automations" aria-current={!sessionsOpen && view === "automations" ? "page" : undefined} mix={on("click", () => goView("automations"))}>
+                {ic(ICON.repeat)}
+                {schedules.length ? <span class="cx-dock-n">{schedules.length}</span> : null}
+              </button>
+              <button class="cx-dock-item" type="button" aria-label="Artifacts" title="Artifacts" aria-current={!sessionsOpen && view === "artifacts" ? "page" : undefined} mix={on("click", () => goView("artifacts"))}>
+                {ic(ICON.shapes)}
+              </button>
+              <button class="cx-dock-item" type="button" aria-label="Connectors" title="Connectors" aria-current={!sessionsOpen && view === "plugins" ? "page" : undefined} mix={on("click", () => goView("plugins"))}>
+                {ic(ICON.plug)}
+              </button>
+              <button class="cx-dock-item" type="button" aria-label="Sessions" title="Sessions" aria-expanded={sessionsOpen ? "true" : "false"} aria-controls="cx-sessions" mix={on("click", toggleSessions)}>
+                {ic(ICON.history)}
+              </button>
+              <a class="cx-dock-item" href="/settings" aria-label={"Settings for " + (userName || "your account")} title={userName || "Account"}>
+                <span class="cx-avatar" aria-hidden="true">{initial()}</span>
+              </a>
               </>
             )}
-          </div>
-          <div class="cx-side-foot">
-            {isGuest ? (
-              <a class="cx-user" href="/login" title="Log in">
-                <span class="cx-avatar" aria-hidden="true">?</span>
-                <span>Guest · Log in</span>
-              </a>
-            ) : (
-              <a class="cx-user" href="/settings" title="Settings">
-                <span class="cx-avatar" aria-hidden="true">{initial()}</span>
-                <span>{userName || "Account"}</span>
-              </a>
-            )}
-          </div>
+          </nav>
         </aside>
-        <div class="cx-scrim" mix={on("click", () => { sideOpenMobile = false; refresh() })} />
 
         <div class="cx-main">
           <header class="cx-top">
-            <button class="cx-ib cx-topside" type="button" aria-label="Open sidebar" mix={on("click", toggleSide)}>
-              {ic(ICON.sidebar)}
-            </button>
             <span class="cx-top-spacer" />
             {isGuest ? (
               <>

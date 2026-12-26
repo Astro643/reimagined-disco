@@ -1041,7 +1041,7 @@ function cleanHistory(body: Record<string, unknown>) {
 // it cannot be reset from the browser. Accepting cookies counts per browser (a random id in a first-party cookie);
 // rejecting counts per network address instead and sets no cookie.
 const GUEST_PLAN =
-  'Guest (not signed in, no account): they can only chat here. Never start a run: always set "task" to null. If they ask you to do something that needs tools, tell them to create a free account (Sign up in the Console sidebar) and ask again there.'
+  'Guest (not signed in, no account): they can only chat here. Never start a run: always set "task" to null. If they ask you to do something that needs tools, tell them to create a free account (Sign up in the dock at the bottom of the Console) and ask again there.'
 
 async function guestChat(request: Request) {
   const secret = process.env.BETTER_AUTH_SECRET ?? "dev-only-insecure-secret-do-not-use-in-prod"

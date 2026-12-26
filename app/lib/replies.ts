@@ -216,7 +216,7 @@ const RULES: ReplyRule[] = [
     match: ask(/(where (do|can) i see (my )?(runs|results|history|tasks)|task history|my past runs|where are my requests)/),
     variants: () => [
       "Your run history lives in the sessions list — every task you've given me, with its plan, each step's result, and the final output. Finished runs stay visible for 30 days.",
-      "Check your sessions — that's where every run lives: status, step-by-step results, and outputs. It's also accessible from the sidebar.",
+      "Check your sessions — that's where every run lives: status, step-by-step results, and outputs. It's also accessible from the dock at the bottom.",
       "Everything I've done for you is in your sessions list — you can reopen any past run to see exactly what happened.",
     ],
   },

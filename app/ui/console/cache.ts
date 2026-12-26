@@ -1,3 +1,5 @@
+import { createIndexedDbPersistence, type SnapshotPersistence } from "./indexed-db.ts"
+
 // Short-lived display data only. Never use these snapshots for authorization or billing.
 export const CONSOLE_CACHE_PATHS = [
   "/api/controller/sessions",
@@ -38,7 +40,8 @@ export function consoleCacheScope(userId: unknown, sessionId: unknown): string {
   return typeof userId === "string" && userId && typeof sessionId === "string" && sessionId ? `${userId}:${sessionId}` : ""
 }
 
-export function createConsoleCache(storage?: CacheStorage, now: () => number = Date.now) {
+export function createConsoleCache(storage?: CacheStorage, now: () => number = Date.now, persistence: SnapshotPersistence | undefined = storage ? undefined : createIndexedDbPersistence()) {
+  let hydration: Promise<void> = Promise.resolve()
   let scope = ""
   let generation = 0
   let identity = 0
@@ -61,7 +64,11 @@ export function createConsoleCache(storage?: CacheStorage, now: () => number = D
   const persist = () => {
     if (!scope) return
     try {
-      const value = JSON.stringify(entries)
+      // Artifacts are memory-only; search, chats, credentials and billing are never accepted.
+      const safe = Object.fromEntries(Object.entries(entries).filter(([path]) => path !== CONSOLE_CACHE_PATHS[4]))
+      const value = JSON.stringify(safe)
+      if (value.length <= MAX_BYTES) void persistence?.replace(scope, value)
+      else void persistence?.clear()
       if (value.length <= MAX_BYTES) disk()?.setItem(key(), value)
       else disk()?.removeItem(key())
     } catch {}
@@ -76,11 +83,24 @@ export function createConsoleCache(storage?: CacheStorage, now: () => number = D
     scope = next
     entries = {}
     removeOtherScopes(scope ? key() : "")
-    if (!scope) return
+    if (!scope) { void persistence?.clear(); return }
+    const stamp = ticket()
+    hydration = (async () => {
+      const raw = await persistence?.read(scope)
+      if (!current(stamp)) return
+      try {
+        const saved: unknown = typeof raw === "string" && raw.length <= MAX_BYTES ? JSON.parse(raw) : null
+        if (object(saved)) for (const path of CONSOLE_CACHE_PATHS.slice(0, 4)) {
+          const item = saved[path]
+          if (!entries[path] && object(item) && finite(item.at) && now() >= Number(item.at) && now() - Number(item.at) < CONSOLE_CACHE_TTL_MS && validConsoleSnapshot(path, item.data)) entries[path] = { at: Number(item.at), data: item.data }
+        }
+      } catch {}
+      persist()
+    })().catch(() => undefined)
     try {
       const saved: unknown = JSON.parse(disk()?.getItem(key()) ?? "null")
       if (!object(saved)) return
-      for (const path of CONSOLE_CACHE_PATHS) {
+      for (const path of CONSOLE_CACHE_PATHS.slice(0, 4)) {
         const item = saved[path]
         if (object(item) && finite(item.at) && now() >= Number(item.at) && now() - Number(item.at) < CONSOLE_CACHE_TTL_MS && validConsoleSnapshot(path, item.data)) entries[path] = { at: Number(item.at), data: item.data }
       }
@@ -104,10 +124,13 @@ export function createConsoleCache(storage?: CacheStorage, now: () => number = D
   const invalidate = () => {
     generation++
     entries = {}
+    void persistence?.clear()
     try { if (scope) disk()?.removeItem(key()) } catch {}
   }
   const clear = () => { identity++; invalidate(); scope = ""; removeOtherScopes() }
-  return { select, read, write, ticket, current, sameIdentity, invalidate, clear }
+  const ready = () => hydration
+  const flush = async () => { await hydration; await persistence?.flush() }
+  return { select, ready, flush, read, write, ticket, current, sameIdentity, invalidate, clear }
 }
 
 export const consoleCache = createConsoleCache()

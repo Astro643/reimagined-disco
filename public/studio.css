@@ -110,3 +110,66 @@ html{scroll-padding-top:92px}
 .auth-card input:focus{border-color:#191919}
 :is(.content,.auth-card,.wl-card,.topnav) :is(a,button,input,select,summary):focus-visible{outline:2px solid #191919;outline-offset:2px}
 @media (max-width:860px){.content .page h1{font-size:40px}}
+
+/* ---------- Liquid glass dock (replaces the sidebar) ---------- */
+.cx{flex-direction:column;--cx-w:min(52px,calc((100vw - 36px) / 8))}
+.cx .cx-main{min-height:0}
+.cx .cx-dock-bar{order:1;flex:none;display:flex;justify-content:center;padding:10px 8px calc(14px + env(safe-area-inset-bottom,0px));position:relative;z-index:40}
+.cx .cx-glass{background:linear-gradient(180deg,rgba(255,255,255,.55),rgba(255,255,255,.22));border:1px solid rgba(255,255,255,.75);
+  -webkit-backdrop-filter:blur(18px) saturate(180%);backdrop-filter:blur(18px) saturate(180%);
+  box-shadow:inset 0 1px 1px #fff,inset 0 -1px 2px rgba(255,255,255,.65),0 0 0 1px rgba(40,25,70,.08),0 10px 30px rgba(40,25,70,.18)}
+.cx .cx-dock{position:relative;display:flex;align-items:center;padding:5px;border-radius:999px;max-width:100%}
+.cx .cx-dock-item{position:relative;z-index:1;flex:none;width:var(--cx-w);height:46px;display:grid;place-items:center;border-radius:999px;color:#1f1a38}
+.cx .cx-dock-item svg{width:22px;height:22px}
+.cx .cx-dock-item:hover{background:rgba(255,255,255,.35)}
+.cx .cx-dock-item:disabled{opacity:.45}
+.cx .cx-dock-thumb{position:absolute;left:5px;top:5px;width:var(--cx-w);height:46px;border-radius:999px;pointer-events:none;
+  background:rgba(255,255,255,.55);box-shadow:inset 0 1px 1px #fff,inset 0 -1px 1px rgba(255,255,255,.8),0 2px 8px rgba(40,25,70,.18);
+  transform:translateX(calc(var(--cx-dock-at) * var(--cx-w)))}
+.cx .cx-dock-n{position:absolute;top:4px;right:6px;min-width:16px;padding:0 4px;border-radius:999px;background:#1f1a38;color:#fff;font-size:10px;line-height:16px;text-align:center}
+.cx .cx-dock-text{position:relative;z-index:1;padding:0 12px;line-height:46px;white-space:nowrap;font-size:13.5px;color:#1f1a38}
+.cx .cx-sheet{position:absolute;z-index:40;left:50%;transform:translateX(-50%);bottom:calc(84px + env(safe-area-inset-bottom,0px));
+  width:min(380px,calc(100% - 24px));max-height:min(440px,calc(100% - 104px));overflow-y:auto;padding:8px 10px 10px;border-radius:24px;
+  background:rgba(255,255,255,.82)}
+.cx.sheet-open .cx-scrim{display:block;position:absolute;inset:0;z-index:35}
+.cx .cx-sheet .cx-sess{padding:8px 10px;border-radius:12px;font-size:13.5px}
+.cx .cx-sheet .cx-sess.selected{background:rgba(40,25,70,.1);font-weight:500}
+@media (prefers-reduced-motion:no-preference){.cx .cx-dock-thumb{transition:transform .32s cubic-bezier(.3,1.3,.5,1)}}
+@media (prefers-reduced-transparency:reduce){.cx .cx-glass{background:#fff;-webkit-backdrop-filter:none;backdrop-filter:none}}
+.cx .cx-sheet .sess-menu{position:static;width:160px;margin:4px 0 6px auto}
+.cx .cx-sheet .cx-sess-opt{top:6px;transform:none}
+
+/* Smoked liquid glass: dark body, bright wet rim, a lens-shaped highlight. */
+.cx .cx-dock{isolation:isolate;border:0;background:linear-gradient(180deg,rgba(72,74,80,.86),rgba(25,25,27,.92) 55%,rgba(48,50,55,.88));
+  box-shadow:inset 0 1.5px 1px rgba(255,255,255,.55),inset 0 -1.5px 1px rgba(255,255,255,.28),inset 0 0 14px rgba(255,255,255,.14),0 1px 2px rgba(0,0,0,.25),0 14px 32px rgba(25,25,25,.26)}
+.cx .cx-dock::before{content:"";position:absolute;z-index:0;left:18px;right:18px;top:2px;height:40%;border-radius:999px;pointer-events:none;background:linear-gradient(180deg,rgba(255,255,255,.22),transparent)}
+.cx .cx-dock .cx-dock-item,.cx .cx-dock .cx-dock-text{color:#fff}
+.cx .cx-dock .cx-dock-item:hover{background:rgba(255,255,255,.1)}
+.cx .cx-dock .cx-dock-thumb{background:radial-gradient(120% 90% at 50% 0,rgba(255,255,255,.5),rgba(255,255,255,.12) 55%,rgba(255,255,255,.3));
+  box-shadow:inset 0 1.5px 1px rgba(255,255,255,.9),inset 0 -2px 2px rgba(255,255,255,.55),inset 2px 0 4px rgba(255,255,255,.25),inset -2px 0 4px rgba(255,255,255,.25),0 4px 10px rgba(0,0,0,.35)}
+.cx .cx-dock .cx-dock-n{background:#fff;color:#191919}
+.cx .cx-dock .cx-avatar{box-shadow:0 0 0 1px rgba(255,255,255,.6)}
+@media (prefers-reduced-motion:no-preference){
+  .cx .cx-dock-thumb{transition:transform .46s cubic-bezier(.34,1.4,.5,1)}
+  .cx .cx-dock-thumb[data-flow="a"]{animation:cx-flow-a .46s ease-out}
+  .cx .cx-dock-thumb[data-flow="b"]{animation:cx-flow-b .46s ease-out}
+}
+@keyframes cx-flow-a{35%{scale:1.4 .84}70%{scale:.94 1.05}}
+@keyframes cx-flow-b{35%{scale:1.4 .84}70%{scale:.94 1.05}}
+@media (prefers-reduced-transparency:reduce){.cx .cx-dock{background:#222}}
+
+/* ---------- Liquid polish for Console pages. Motion answers clicks and page changes. ---------- */
+.cx .cx-page :is(.cx-btn-dark,.cx-btn-line),.cx .cx-top-cta{border-radius:999px}
+.cx .cx-page .cx-btn-dark{background:linear-gradient(180deg,#4a4c52,#1d1d1f 60%,#2d2e32);box-shadow:inset 0 1px 1px rgba(255,255,255,.45),inset 0 -1px 1px rgba(255,255,255,.2),0 4px 12px rgba(25,25,25,.18)}
+.cx .cx-page .cx-card{border-radius:16px;padding:12px}
+.cx .cx-page .cx-card:hover{background:var(--cx-hover)}
+.cx .cx-sheet{transform-origin:50% 100%}
+@media (prefers-reduced-motion:no-preference){
+  .cx .cx-page{animation:cx-rise .42s cubic-bezier(.3,1.35,.5,1) backwards}
+  .cx .cx-sheet{animation:cx-pour .4s cubic-bezier(.3,1.35,.5,1) backwards}
+  .cx .cx-page :is(.cx-btn-dark,.cx-btn-line),.cx .cx-tabs button{transition:scale .35s cubic-bezier(.3,2,.5,1),background-color .15s}
+  .cx .cx-page :is(.cx-btn-dark,.cx-btn-line):active:not(:disabled),.cx .cx-tabs button:active,.cx .cx-dock-item:active{scale:.93}
+  .cx .cx-dock-item{transition:scale .35s cubic-bezier(.3,2,.5,1)}
+}
+@keyframes cx-rise{from{opacity:0;translate:0 14px}}
+@keyframes cx-pour{from{opacity:0;scale:.82 .55;translate:0 18px}}
