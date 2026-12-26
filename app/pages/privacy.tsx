@@ -169,7 +169,7 @@ export function PrivacyPage() {
         <h2>How long we keep it</h2>
         <ul>
           <li>
-            Finished requests, including steps, tool outputs, results and generated files, are removed during periodic
+            Finished agent and blueprint requests, including stored node results, steps, tool outputs, results and generated files, are removed during periodic
             cleanup once the run's last update is more than 30 days old. Processing runs and runs waiting for approval
             are excluded from this cleanup.
           </li>
@@ -184,6 +184,7 @@ export function PrivacyPage() {
           </li>
           <li>Schedules remain until you delete them or delete your account. Automation launch receipts are removed during periodic cleanup after 30 days, or when the automation or account is deleted. Clearing history hides finished launch history and removes its notes, but keeps bounded receipts to prevent a retried request from launching twice; active work stays visible.</li>
           <li>Signup-counter HMACs are removed by an hourly cleanup after they are 24 hours old (within about 25 hours).</li>
+          <li>Personal blueprint definitions, including retired versions used for replay, remain until you delete your account. Clearing run history does not delete definitions or schedules. Shared blueprint definitions are not personal account data and remain available to other people.</li>
           <li>Your account details are kept until you delete your account, which you can do yourself in Settings.</li>
           <li>
             Your browser keeps a list of your last 50 requests and your last 40 chat messages in its local storage.
@@ -215,12 +216,12 @@ export function PrivacyPage() {
         <h2>Your choices</h2>
         <p>
           Settings exports account details, your Discord connection and schedules, plus up to 1,000 recent records
-          each for runs, saved conversations, automation launch receipts, credit activity, uploads and generated files, and connected-app names when
+          each for runs, saved conversations, automation launch receipts, personal blueprint definitions and runs, credit activity, uploads and generated files, plus up to 10,000 node results from those blueprint runs, and connected-app names when
           available. Run records include prompts, plans and results, not a complete step log. You can also download generated files from the Console, delete
           your request history and its generated files, disconnect your Discord server and connected apps, and delete
-          your account. Deleting your account removes your account details, request history, generated files, schedules,
+          your account. Artifacts lists generated files across your account on every device, without storing the gallery in browser storage. Deleting your account removes your account details, agent and blueprint request history, personal blueprint definitions, generated files, schedules,
           uploads, server connection and sign-in sessions, and removes connected-app authorizations from Composio;
-          anything still running is cancelled first.
+          anything still running is cancelled first. Cancellation stops further dispatch when observed, but cannot undo actions already sent to external services. If deletion is interrupted, wait 15 minutes before retrying it from Settings.
           You can also stop all Discord activity at any time by removing the bot from your server. For anything
           Settings does not cover, contact us using the details below. Database-history cleanup does not remove copies
           in service logs.

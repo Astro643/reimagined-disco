@@ -1,6 +1,6 @@
 import { createHmac } from "node:crypto"
 import { Pool } from "pg"
-import { and, inList, or, sql } from "remix/data-table"
+import { and, inList, sql } from "remix/data-table"
 import { createPostgresDatabase } from "remix/data-table/postgres"
 
 import { discordConnections, discordLinkCodes, runs, signupAttempts } from "../data/tables.ts"
@@ -83,6 +83,9 @@ const DDL = [
   `,
   // Added after launch: existing databases get the column here, new ones from the CREATE above.
   `ALTER TABLE "user" ADD COLUMN IF NOT EXISTS "onboardedAt" timestamptz`,
+  `ALTER TABLE "user" ADD COLUMN IF NOT EXISTS data_deletion_pending boolean NOT NULL DEFAULT false`,
+  `ALTER TABLE "user" ADD COLUMN IF NOT EXISTS data_deletion_token text`,
+  `ALTER TABLE "user" ADD COLUMN IF NOT EXISTS data_deletion_started_at timestamptz`,
   `    CREATE TABLE IF NOT EXISTS "session" (
       id text PRIMARY KEY,
       "expiresAt" timestamptz NOT NULL,
@@ -214,6 +217,7 @@ const DDL = [
     )
   `,
   `    CREATE INDEX IF NOT EXISTS run_outputs_run_idx ON run_outputs (run_id, user_id)`,
+  `CREATE INDEX IF NOT EXISTS run_outputs_user_created ON run_outputs (user_id, created_at DESC, id DESC)`,
   `    CREATE TABLE IF NOT EXISTS gate_served (
       gate text NOT NULL,
       user_id text NOT NULL,
@@ -386,6 +390,7 @@ export async function expireTrials() {
  * Runs that are still processing or awaiting approval are never touched.
  */
 export async function purgeStale() {
+  await purgeStaleBlueprintRuns()
   await db.exec(sql`DELETE FROM "session" WHERE "expiresAt" < now()`)
   await db.exec(sql`DELETE FROM schedule_attempts WHERE created_at < now() - interval '30 days'`)
   await db.exec(sql`DELETE FROM chat_sessions WHERE updated_at < now() - interval '30 days'`)
@@ -405,13 +410,23 @@ export async function purgeStale() {
   await db.exec(sql`
     DELETE FROM run_uploads u
     WHERE u.created_at < now() - interval '2 hours'
-      AND (u.run_id IS NULL OR u.run_id IN (SELECT id FROM runs WHERE status NOT IN ('processing', 'awaiting_approval')))
+      AND (u.run_id IS NULL OR NOT EXISTS (SELECT 1 FROM runs r WHERE r.id=u.run_id AND r.user_id=u.user_id AND r.status IN ('processing', 'awaiting_approval')))
   `)
   await db.exec(sql`
     DELETE FROM runs
     WHERE status NOT IN ('processing', 'awaiting_approval')
       AND updated_at < now() - interval '30 days'
   `)
+}
+
+// Same locked target set for children and parents; a concurrent completion cannot orphan node data.
+export async function purgeStaleBlueprintRuns() {
+  await pool.query(`WITH doomed AS MATERIALIZED (
+    SELECT id FROM dag_runs WHERE status NOT IN ('processing','awaiting_approval')
+      AND updated_at < now() - interval '30 days' FOR UPDATE
+  ), nodes AS (
+    DELETE FROM dag_run_nodes n USING doomed d WHERE n.run_id=d.id RETURNING n.run_id
+  ) DELETE FROM dag_runs r USING doomed d WHERE r.id=d.id`)
 }
 
 export interface UploadRow {
@@ -429,10 +444,7 @@ export async function countPendingUploads(userId: string): Promise<number> {
 }
 
 export async function saveUpload(id: string, userId: string, name: string, content: string) {
-  await db.exec(sql`
-    INSERT INTO run_uploads (id, user_id, name, size, content)
-    VALUES (${id}, ${userId}, ${name}, ${Buffer.byteLength(content)}, ${content})
-  `)
+  await withAccountWrite(userId, client => client.query("INSERT INTO run_uploads (id,user_id,name,size,content) VALUES ($1,$2,$3,$4,$5)", [id,userId,name,Buffer.byteLength(content),content]))
 }
 
 export async function deleteUpload(id: string, userId: string) {
@@ -538,8 +550,25 @@ export interface RunRow {
 
 const ACTIVE_STATUSES = ["processing", "awaiting_approval"]
 
+// Lock order is account -> schedule/attempt -> run. Special service owners intentionally have no user row.
+export async function lockAccountForWrite(client: Pick<import("pg").PoolClient, "query">, userId: string) {
+  if (userId === OPERATOR_USER_ID || userId === "global") return
+  const result = await client.query('SELECT id,data_deletion_pending FROM "user" WHERE id=$1 FOR UPDATE', [userId])
+  if (!result.rows.length || result.rows[0].data_deletion_pending) throw new Error("This account is being deleted or no longer exists.")
+}
+export async function withAccountWrite<T>(userId: string, write: (client: import("pg").PoolClient) => Promise<T>): Promise<T> {
+  const client = await pool.connect()
+  try {
+    await client.query("BEGIN")
+    await lockAccountForWrite(client, userId)
+    const result = await write(client)
+    await client.query("COMMIT")
+    return result
+  } catch (error) { await client.query("ROLLBACK").catch(() => {}); throw error }
+  finally { client.release() }
+}
 export async function createRun(id: string, userId: string, kind: string, prompt: string, plan: unknown) {
-  await db.create(runs, { id, user_id: userId, kind, prompt, plan: asJson(plan ?? null) })
+  await withAccountWrite(userId, client => client.query("INSERT INTO runs (id,user_id,kind,prompt,plan) VALUES ($1,$2,$3,$4,$5::jsonb)", [id,userId,kind,prompt,JSON.stringify(plan ?? null)]))
 }
 
 export async function getRun(id: string) {
@@ -605,11 +634,8 @@ export async function listChatSessions(userId: string, limit = 50) {
 }
 
 export async function saveChatSession(userId: string, id: string, messages: unknown[]) {
-  const json = JSON.stringify(messages)
-  await db.exec(sql`
-    INSERT INTO chat_sessions (user_id, id, messages) VALUES (${userId}, ${id}, ${json}::jsonb)
-    ON CONFLICT (user_id, id) DO UPDATE SET messages = EXCLUDED.messages, updated_at = now()
-  `)
+  await withAccountWrite(userId, client => client.query(`INSERT INTO chat_sessions (user_id,id,messages) VALUES ($1,$2,$3::jsonb)
+    ON CONFLICT (user_id,id) DO UPDATE SET messages=EXCLUDED.messages,updated_at=now()`, [userId,id,JSON.stringify(messages)]))
 }
 
 export async function getChatMessages(userId: string, id: string): Promise<unknown> {
@@ -739,6 +765,10 @@ export async function createRunWithinLimit(
   limit: number,
 ): Promise<boolean> {
   return db.transaction(async (tx) => {
+    if (userId !== OPERATOR_USER_ID) {
+      const owner = await tx.exec(sql`SELECT id,data_deletion_pending FROM "user" WHERE id=${userId} FOR UPDATE`) as { rows?: { id: string; data_deletion_pending: boolean }[] }
+      if (!owner.rows?.length || owner.rows[0].data_deletion_pending) throw new Error("This account is being deleted or no longer exists.")
+    }
     await tx.exec(sql`SELECT pg_advisory_xact_lock(hashtext(${"runs:" + userId}))`)
     const counted = (await tx.exec(sql`
       SELECT count(*)::int AS n FROM runs WHERE user_id = ${userId} AND created_at > now() - interval '24 hours'
@@ -768,13 +798,19 @@ export async function markOnboarded(userId: string) {
 }
 
 export async function countRunsFor(userId: string): Promise<number> {
-  const rows = await select<{ n: number }>(sql`SELECT count(*)::int AS n FROM runs WHERE user_id = ${userId}`)
+  const rows = await select<{ n: number }>(sql`SELECT ((SELECT count(*) FROM runs WHERE user_id = ${userId}) + (SELECT count(*) FROM dag_runs WHERE user_id = ${userId}))::int AS n`)
   return rows[0]?.n ?? 0
 }
 
-export async function activeRunIdsFor(userId: string): Promise<string[]> {
+// Cancellation is recorded before history/account deletion. In-flight actions cannot be undone.
+export async function cancelActiveBlueprintRunsFor(userId: string, token?: string): Promise<string[]> {
+  const { rows } = await pool.query(`UPDATE dag_runs SET cancel_requested=true,status='cancelled',updated_at=now() WHERE user_id=$1 AND status='processing' AND ($2::text IS NULL OR EXISTS (SELECT 1 FROM "user" WHERE id=$1 AND data_deletion_pending AND data_deletion_token=$2)) RETURNING id`, [userId, token ?? null])
+  return rows.map(row => String(row.id))
+}
+
+export async function activeRunIdsFor(userId: string, token?: string): Promise<string[]> {
   const rows = await select<{ id: string }>(
-    sql`SELECT id FROM runs WHERE user_id = ${userId} AND status IN ('processing', 'awaiting_approval')`,
+    sql`SELECT id FROM runs WHERE user_id = ${userId} AND status IN ('processing', 'awaiting_approval') AND (${token ?? null}::text IS NULL OR EXISTS (SELECT 1 FROM "user" WHERE id=${userId} AND data_deletion_pending AND data_deletion_token=${token ?? null}))`,
   )
   return rows.map((row) => row.id)
 }
@@ -782,17 +818,19 @@ export async function activeRunIdsFor(userId: string): Promise<string[]> {
 // Deletes the person's run history (prompts, plans, step logs and results). Runs that are still going are kept
 // unless the caller has already cancelled them. Returns how many rows went.
 export async function deleteFinishedRunsFor(userId: string): Promise<number> {
-  // Keep bounded deduplication receipts, but hide cleared terminal history. Active work stays visible.
-  await db.exec(sql`UPDATE schedule_attempts a SET hidden=true,detail=NULL WHERE a.user_id=${userId} AND a.status NOT IN ('queued','planning') AND NOT EXISTS (SELECT 1 FROM runs r WHERE r.id=a.run_id AND r.user_id=a.user_id AND r.status IN ('processing','awaiting_approval')) AND NOT EXISTS (SELECT 1 FROM dag_runs d WHERE d.id=a.run_id AND d.user_id=a.user_id AND d.status IN ('processing','awaiting_approval'))`)
-  await db.exec(sql`DELETE FROM dag_run_nodes WHERE run_id IN (SELECT id FROM dag_runs WHERE user_id=${userId} AND status NOT IN ('processing','awaiting_approval'))`)
-  await db.exec(sql`DELETE FROM dag_runs WHERE user_id=${userId} AND status NOT IN ('processing','awaiting_approval')`)
-  await db.exec(sql`DELETE FROM chat_sessions WHERE user_id = ${userId}`)
-  const rows = await select<{ id: string }>(sql`
-    DELETE FROM runs
-    WHERE user_id = ${userId} AND status NOT IN ('processing', 'awaiting_approval')
-    RETURNING id
-  `)
-  return rows.length
+  return db.transaction(async tx => {
+    // Keep bounded deduplication receipts; never hide a queued, planning, or still-active launch.
+    await tx.exec(sql`UPDATE schedule_attempts a SET hidden=true,detail=NULL WHERE a.user_id=${userId} AND a.status NOT IN ('queued','planning') AND NOT EXISTS (SELECT 1 FROM runs r WHERE r.id=a.run_id AND r.user_id=a.user_id AND r.status IN ('processing','awaiting_approval')) AND NOT EXISTS (SELECT 1 FROM dag_runs d WHERE d.id=a.run_id AND d.user_id=a.user_id AND d.status IN ('processing','awaiting_approval'))`)
+    const dags = await tx.exec(sql`WITH doomed AS MATERIALIZED (
+      SELECT id FROM dag_runs WHERE user_id=${userId} AND status NOT IN ('processing','awaiting_approval') FOR UPDATE
+    ), nodes AS (
+      DELETE FROM dag_run_nodes n USING doomed d WHERE n.run_id=d.id RETURNING n.run_id
+    ) DELETE FROM dag_runs r USING doomed d WHERE r.id=d.id RETURNING r.id`) as { rows?: { id: string }[] }
+    await tx.exec(sql`DELETE FROM run_uploads u WHERE u.user_id=${userId} AND u.run_id IN (SELECT id FROM runs WHERE user_id=${userId} AND status NOT IN ('processing','awaiting_approval'))`)
+    await tx.exec(sql`DELETE FROM chat_sessions WHERE user_id=${userId}`)
+    const removed = await tx.exec(sql`DELETE FROM runs WHERE user_id=${userId} AND status NOT IN ('processing','awaiting_approval') RETURNING id`) as { rows?: { id: string }[] }
+    return (removed.rows?.length ?? 0) + (dags.rows?.length ?? 0)
+  })
 }
 
 export interface PersonalExport {
@@ -805,6 +843,9 @@ export interface PersonalExport {
   credits: Record<string, unknown>[]
   uploads: Record<string, unknown>[]
   outputs: Record<string, unknown>[]
+  blueprints: Record<string, unknown>[]
+  blueprintRuns: Record<string, unknown>[]
+  blueprintNodes: Record<string, unknown>[]
 }
 
 // Everything stored about one person that they could reasonably ask for. Run state (the raw model conversation) is
@@ -838,27 +879,61 @@ export async function exportPersonalData(userId: string): Promise<PersonalExport
     WHERE user_id = ${userId} ORDER BY created_at DESC LIMIT 1000
   `)
   const outputs = await select(sql`
-    SELECT id, run_id, name, size, content, created_at FROM run_outputs
-    WHERE user_id = ${userId} ORDER BY created_at DESC LIMIT 1000
+    SELECT o.id, o.run_id, o.name, o.size, o.content, o.created_at
+    FROM run_outputs o JOIN runs r ON r.id=o.run_id AND r.user_id=o.user_id
+    WHERE o.user_id = ${userId} ORDER BY o.created_at DESC, o.id DESC LIMIT 1000
   `)
   const scheduleAttempts = await select(sql`SELECT id,schedule_id,trigger_source,status,detail,run_id,run_kind,created_at,updated_at FROM schedule_attempts WHERE user_id = ${userId} ORDER BY created_at DESC LIMIT 1000`)
-  return { account: account[0] ?? null, discord: discord[0] ?? null, scheduleAttempts, schedules, conversations, runs: runRows, credits, uploads, outputs }
+  const blueprints = await select(sql`SELECT id,key,version,status,weight,definition,created_at FROM dag_blueprints WHERE user_id=${userId} ORDER BY created_at DESC,id DESC LIMIT 1000`)
+  const blueprintRuns = await select(sql`SELECT id,blueprint_id,blueprint_key,blueprint_version,inputs,status,result,error,created_at,updated_at FROM dag_runs WHERE user_id=${userId} ORDER BY created_at DESC,id DESC LIMIT 1000`)
+  const blueprintNodes = await select(sql`WITH recent AS (SELECT id FROM dag_runs WHERE user_id=${userId} ORDER BY created_at DESC,id DESC LIMIT 1000)
+    SELECT n.run_id,n.node_id,n.status,n.attempts,n.output,n.error,n.started_at,n.finished_at
+    FROM dag_run_nodes n JOIN recent r ON r.id=n.run_id
+    ORDER BY n.run_id,n.node_id LIMIT 10000`)
+  return { account: account[0] ?? null, discord: discord[0] ?? null, scheduleAttempts, schedules, conversations, runs: runRows, credits, uploads, outputs, blueprints, blueprintRuns, blueprintNodes }
+}
+
+// A durable write fence is set before enumerating/cancelling work or calling external services.
+// An interrupted deletion can be retried from Settings; failures release the fence while the account still exists.
+export async function markAccountDeleting(userId: string, deleting: boolean, token?: string): Promise<string> {
+  if (deleting) {
+    const next = crypto.randomUUID()
+    const claimed = await pool.query(`UPDATE "user" SET data_deletion_pending=true,data_deletion_token=$2,data_deletion_started_at=now()
+      WHERE id=$1 AND (NOT data_deletion_pending OR data_deletion_started_at < now()-interval '15 minutes') RETURNING id`, [userId,next])
+    if (!claimed.rows.length) throw new Error("Account deletion is already in progress or the account no longer exists.")
+    return next
+  }
+  if (!token) throw new Error("A deletion token is required.")
+  await pool.query(`UPDATE "user" SET data_deletion_pending=false,data_deletion_token=NULL,data_deletion_started_at=NULL WHERE id=$1 AND data_deletion_token=$2`, [userId,token])
+  return token
+}
+
+export async function assertAccountDeletionToken(userId: string, token: string) {
+  const result = await pool.query('SELECT id FROM "user" WHERE id=$1 AND data_deletion_pending AND data_deletion_token=$2', [userId,token])
+  if (!result.rows.length) throw new Error("This deletion attempt is no longer current.")
 }
 
 // Removes the account and everything keyed to it, in one transaction. Sessions and linked login accounts go with
 // the user row (ON DELETE CASCADE). Anything still running must be cancelled first (see account-data.ts).
-export async function deleteAccountData(userId: string, email: string): Promise<void> {
+export async function deleteAccountData(userId: string, email: string, deletionToken?: string): Promise<void> {
   await db.transaction(async (tx) => {
+    // Same account lock as run creation: a waiting launcher must recheck that the user still exists.
+    const owner = await tx.exec(sql`SELECT id,data_deletion_token FROM "user" WHERE id=${userId} FOR UPDATE`) as { rows?: { id: string; data_deletion_token: string | null }[] }
+    if (deletionToken && owner.rows?.[0]?.data_deletion_token !== deletionToken) throw new Error("This deletion attempt was superseded. Retry from Settings.")
+    // Stop scheduled dispatch before purging its runs (launch holds the same account lock first).
+    await tx.exec(sql`DELETE FROM schedules WHERE user_id = ${userId}`)
     // goal_kv box keys must go while the run ids still exist to match against.
     await tx.exec(sql`
       DELETE FROM goal_kv
       WHERE starts_with(key, ${"subagents:" + userId + ":"})
          OR (key LIKE 'box:%' AND substring(key from 5) IN (SELECT id FROM runs WHERE user_id = ${userId}))
     `)
+    await tx.exec(sql`DELETE FROM dag_run_nodes WHERE run_id IN (SELECT id FROM dag_runs WHERE user_id=${userId})`)
+    await tx.exec(sql`DELETE FROM dag_runs WHERE user_id=${userId}`)
+    await tx.exec(sql`DELETE FROM dag_blueprints WHERE user_id=${userId}`)
     await tx.exec(sql`DELETE FROM runs WHERE user_id = ${userId}`)
     await tx.exec(sql`DELETE FROM chat_sessions WHERE user_id = ${userId}`)
     await tx.exec(sql`DELETE FROM discord_connections WHERE user_id = ${userId}`)
-    await tx.exec(sql`DELETE FROM schedules WHERE user_id = ${userId}`)
     await tx.exec(sql`DELETE FROM sandbox_usage WHERE user_id = ${userId}`)
     await tx.exec(sql`DELETE FROM credit_ledger WHERE user_id = ${userId}`)
     await tx.exec(sql`DELETE FROM credit_anchor WHERE user_id = ${userId}`)
@@ -915,10 +990,15 @@ export async function consumeLinkCode(code: string) {
 // One server per account, one account per server. Linking a server that another account held moves it: running
 // /link there needs Manage Server, which is the proof of ownership. The delete and the insert are one transaction,
 // so a failed insert can no longer leave an account with its old link gone and no new one.
-export async function saveDiscordConnection(userId: string, guildId: string, guildName: string, linkedBy: string) {
-  await db.transaction(async (tx) => {
-    await tx.deleteMany(discordConnections, { where: or({ guild_id: guildId }, { user_id: userId }) })
-    await tx.create(discordConnections, { user_id: userId, guild_id: guildId, guild_name: guildName, linked_by: linkedBy })
+export async function saveDiscordConnection(userId: string, guildId: string, guildName: string, linkedBy: string, code?: string): Promise<boolean> {
+  return withAccountWrite(userId, async client => {
+    if (code) {
+      const consumed = await client.query(`DELETE FROM discord_link_codes WHERE code=$1 AND guild_id=$2 AND discord_user_id=$3 AND expires_at>now() RETURNING code`, [code,guildId,linkedBy])
+      if (!consumed.rows.length) return false
+    }
+    await client.query("DELETE FROM discord_connections WHERE guild_id=$1 OR user_id=$2", [guildId,userId])
+    await client.query("INSERT INTO discord_connections (user_id,guild_id,guild_name,linked_by) VALUES ($1,$2,$3,$4)", [userId,guildId,guildName,linkedBy])
+    return true
   })
 }
 
@@ -964,10 +1044,7 @@ export async function createSchedule(
   tz: string,
   nextRunAt: Date,
 ) {
-  await db.exec(sql`
-    INSERT INTO schedules (id, user_id, prompt, kind, run_at, weekday, tz, next_run_at)
-    VALUES (${id}, ${userId}, ${prompt}, ${spec.kind}, ${spec.runAt}, ${spec.weekday ?? null}, ${tz}, ${nextRunAt.toISOString()})
-  `)
+  await withAccountWrite(userId, client => client.query(`INSERT INTO schedules (id,user_id,prompt,kind,run_at,weekday,tz,next_run_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`, [id,userId,prompt,spec.kind,spec.runAt,spec.weekday ?? null,tz,nextRunAt.toISOString()]))
 }
 
 export async function listSchedulesFor(userId: string): Promise<ScheduleRow[]> {

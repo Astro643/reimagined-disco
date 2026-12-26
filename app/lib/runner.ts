@@ -114,7 +114,8 @@ function initialAgentState(run: RunRow, plan: AgentPlan): AgentState {
 }
 
 async function isCancelled(runId: string) {
-  return (await getRunStatus(runId)) === "cancelled"
+  const status = await getRunStatus(runId)
+  return status === null || status === "cancelled"
 }
 
 // Registers the wake-up BEFORE the run row is read. An approve/cancel that lands between the read and the wait then
@@ -323,7 +324,7 @@ export function startAgentRun(runId: string) {
 
 async function runAgent(runId: string) {
   const run = await getRun(runId)
-  if (!run) return
+  if (!run || run.status === "cancelled") return
   const plan = run.plan as AgentPlan | null
   if (!plan?.steps) {
     await finishRun(runId, "failed", { error: "Missing agent plan." })
@@ -362,6 +363,7 @@ async function runAgent(runId: string) {
       ? ((await discordLinkFor(run.user_id).catch(() => null))?.guild_id ?? null)
       : null
     const ctx = { runId, free: !fullAccess(), guildId, userId: run.user_id, plan: tier() }
+    if (await isCancelled(runId)) return { ok: false, output: "Cancelled by the user." }
     let result = await executeAgentTool(call, ctx)
     if (result.ok) return result
     const recovery = classifyToolError(result.output)
@@ -370,6 +372,7 @@ async function runAgent(runId: string) {
     // Anything that can change state is never auto-retried; the model decides with the hint below.
     if (recovery.autoRetry && PARALLEL_SAFE_TOOLS.has(call.tool)) {
       await new Promise((resolve) => setTimeout(resolve, 1200))
+      if (await isCancelled(runId)) return { ok: false, output: "Cancelled by the user." }
       result = await executeAgentTool(call, ctx)
       if (result.ok) return result
     }
@@ -547,7 +550,7 @@ async function runAgent(runId: string) {
     // every run with attachments is marked tainted because their contents are untrusted data.
     if (plan.files?.length && !off.has("code") && !state.steps.length) {
       const claimed = await claimUploads(run.user_id, runId, plan.files.map((file) => file.id)).catch(() => [])
-      if (claimed.length) {
+      if (claimed.length && !(await isCancelled(runId))) {
         const written = await putFilesInBox(
           runId,
           claimed.map((file) => ({ path: uploadPath(file.name), content: file.content })),
@@ -566,8 +569,9 @@ async function runAgent(runId: string) {
     // Eager sandbox: when the plan touches the shell, create the run's sandbox
     // now so the first command (and any simulation) finds a warm box. The gate
     // still applies, and the idle timeout reaps it if the run never execs.
-    if (plan.steps.some((step) => step.tool === "sandbox_exec")) {
+    if (!(await isCancelled(runId)) && plan.steps.some((step) => step.tool === "sandbox_exec")) {
       await warmRunBox(runId, { restrictEgress: !fullAccess() })
+      if (await isCancelled(runId)) await endRunBox(runId).catch(() => {})
     }
 
     while (state.steps.length < MAX_AGENT_TURNS) {

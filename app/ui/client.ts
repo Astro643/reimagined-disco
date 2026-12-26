@@ -49,7 +49,7 @@ export async function api<T = Record<string, never>>(path: string, options: ApiO
   const data = await res.json().catch(() => ({}))
   if (!consoleCache.sameIdentity(stamp)) return { ok: false, status: 409, data: { detail: "Your session changed. Reopen the Console." } as T & { detail?: string } }
   if (mutation) consoleCache.invalidate()
-  if (res.ok && !mutation && (CONSOLE_CACHE_PATHS.some((endpoint) => endpoint === path) || path.split("?")[0] === "/api/controller/workspace/search") && (!stamp.scope || res.headers.get("X-Console-Cache-Scope") !== stamp.scope)) {
+  if (res.ok && !mutation && (CONSOLE_CACHE_PATHS.some((endpoint) => endpoint === path) || ["/api/controller/workspace/search", "/api/controller/artifacts"].includes(path.split("?")[0])) && (!stamp.scope || res.headers.get("X-Console-Cache-Scope") !== stamp.scope)) {
     resetConsoleCache(true)
     return { ok: false, status: 409, data: { detail: "Your session changed. Reopen the Console." } as T & { detail?: string } }
   }

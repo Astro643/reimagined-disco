@@ -24,6 +24,7 @@ import { createGuests } from "./console/guests.tsx"
 import { createViews, type ConsoleViewCtx } from "./console/views.tsx"
 
 import { activeScheduleAttempt, type WorkspaceSearchResult, type ScheduleAttempt } from "../lib/workspace-search.ts"
+import type { AccountArtifact } from "../lib/artifacts.ts"
 
 export type { ConsoleViewer } from "./console/shared.ts"
 
@@ -85,7 +86,17 @@ export const Console = clientEntry(import.meta.url, function Console(handle: Han
   let popup: Popup = ""
   // Artifact preview: created files open in a viewer (they are text, up to 1 MB) with a download button.
   const ART_PREVIEW_CAP = 200_000
-  let artPreview: { name: string; href: string; text: string; loading: boolean } | null = null
+  let artPreview: { name: string; href: string; text: string; loading: boolean; error?: string } | null = null
+  let accountArtifacts: AccountArtifact[] = []
+  let artifactsCursor: string | null = null
+  let artifactsLoading = false
+  let artifactsError = ""
+  let artifactsRetryMore = false
+  let artifactsRequest = 0
+  let artifactsController: AbortController | undefined
+  let artifactsTimer: ReturnType<typeof setTimeout> | undefined
+  let previewController: AbortController | undefined
+  let previewRequest = 0
   let sideCollapsed = false
   let sideOpenMobile = false
   let sessionsExpanded = false
@@ -510,6 +521,47 @@ export const Console = clientEntry(import.meta.url, function Console(handle: Han
     }
   }
 
+  const closeArtifact = () => {
+    previewRequest++
+    previewController?.abort()
+    artPreview = null
+  }
+  const resetArtifacts = () => {
+    artifactsRequest++; artifactsController?.abort(); clearTimeout(artifactsTimer)
+    accountArtifacts = []; artifactsCursor = null; artifactsError = ""; artifactsLoading = false
+    artSearch = ""; closeArtifact()
+  }
+  const loadArtifacts = async (more = false) => {
+    if (isGuest) return
+    artifactsController?.abort()
+    const controller = new AbortController()
+    artifactsController = controller
+    const request = ++artifactsRequest
+    const identity = consoleCache.ticket()
+    artifactsLoading = true; artifactsError = ""; artifactsRetryMore = more
+    if (!more) { accountArtifacts = []; artifactsCursor = null }
+    refresh()
+    try {
+      const params = new URLSearchParams({ q: artSearch.trim(), order: artNewest ? "newest" : "oldest" })
+      if (more && artifactsCursor) params.set("cursor", artifactsCursor)
+      const r = await api<{ artifacts: AccountArtifact[]; nextCursor: string | null }>("/api/controller/artifacts?" + params, { signal: controller.signal })
+      if (request !== artifactsRequest || handle.signal.aborted || !consoleCache.sameIdentity(identity)) return
+      if (!r.ok) artifactsError = reason(r, "Could not load your artifacts.")
+      else { accountArtifacts = more ? [...accountArtifacts, ...r.data.artifacts] : r.data.artifacts; artifactsCursor = r.data.nextCursor }
+    } catch {
+      if (!controller.signal.aborted && request === artifactsRequest && consoleCache.sameIdentity(identity)) artifactsError = "Could not load your artifacts. Try again."
+    } finally {
+      if (request === artifactsRequest && !handle.signal.aborted) { artifactsLoading = false; refresh() }
+    }
+  }
+  const updateArtifactQuery = (value: string) => {
+    artSearch = value.slice(0, 200)
+    artifactsRequest++; artifactsController?.abort(); clearTimeout(artifactsTimer)
+    accountArtifacts = []; artifactsCursor = null; artifactsError = ""; artifactsLoading = true
+    artifactsTimer = setTimeout(() => void loadArtifacts(), 250)
+    refresh()
+  }
+
   const searchWorkspace = async (more = false) => {
     searchController?.abort()
     const controller = new AbortController()
@@ -607,7 +659,7 @@ export const Console = clientEntry(import.meta.url, function Console(handle: Han
       workspaceSearchRequest++; searchController?.abort(); clearTimeout(workspaceSearchTimer)
       workspaceResults = []; workspaceCursor = null; workspaceSearchError = ""; workspaceSearchLoading = false
       automationRequestIds.clear(); automationAcceptedIds.clear(); automationMessages.clear(); expandedAutomations.clear(); runningSchedules.clear()
-      artPreview = null
+      resetArtifacts()
       sessionsRequest++; connectorsRequest++
       sessionsLoading = false; connectorsLoading = false
       discord = { connected: false, configured: true }; discordLoaded = false; discordFailed = false
@@ -1221,7 +1273,7 @@ export const Console = clientEntry(import.meta.url, function Console(handle: Han
       workspaceSearchRequest++; searchController?.abort(); clearTimeout(workspaceSearchTimer)
       workspaceResults = []; workspaceCursor = null; workspaceQuery = ""; workspaceSearchLoading = false; workspaceSearchError = ""
       automationRequestIds.clear(); automationAcceptedIds.clear(); automationMessages.clear(); expandedAutomations.clear(); runningSchedules.clear()
-      artPreview = null
+      resetArtifacts()
       close()
       userId = ""; cacheScope = ""; userPlan = null; userName = ""
       items = []; messages = []; chatId = ""; chatSynced = false
@@ -1277,6 +1329,7 @@ export const Console = clientEntry(import.meta.url, function Console(handle: Han
     handle.signal.addEventListener("abort", () => {
       clearInterval(tick)
       searchController?.abort(); clearTimeout(workspaceSearchTimer)
+      resetArtifacts()
       for (const id of [...streams.keys()]) closeStream(id)
       document.documentElement.style.overflow = ""
     })
@@ -1458,6 +1511,7 @@ export const Console = clientEntry(import.meta.url, function Console(handle: Han
     menuOpen = false
     drawerSearch = ""
     if (next === "workspace-search") void searchWorkspace()
+    if (next === "artifacts") void loadArtifacts()
     if (next === "automations") void loadSchedules()
     if (next === "plugins") void loadConnectors()
     refresh()
@@ -1935,39 +1989,29 @@ export const Console = clientEntry(import.meta.url, function Console(handle: Han
     </div>
   )
 
-  const artifactList = () => {
-    const created = items.flatMap((item) =>
-      (item.outputs ?? []).map((file) => ({
-        kind: "created" as const,
-        id: item.id + "/" + file.id,
-        name: file.name,
-        size: file.size,
-        ts: item.ts,
-        href: `/api/controller/agent/output/${encodeURIComponent(item.id)}/${encodeURIComponent(file.id)}`,
-        from: item.prompt,
-      })),
-    )
-    const query = artSearch.trim().toLowerCase()
-    return created
-      .filter((a) => !query || a.name.toLowerCase().includes(query))
-      .sort((a, b) => (artNewest ? b.ts - a.ts : a.ts - b.ts))
-  }
+  const artifactList = () => accountArtifacts.map(file => ({
+    kind: "created" as const, id: file.id, name: file.name, size: file.size, ts: file.ts,
+    href: `/api/controller/agent/output/${encodeURIComponent(file.runId)}/${encodeURIComponent(file.id)}`,
+  }))
 
   const openArtifact = (a: { name: string; href: string }) => {
+    previewController?.abort()
+    const controller = new AbortController()
+    previewController = controller
+    const request = ++previewRequest
+    const identity = consoleCache.ticket()
     artPreview = { name: a.name, href: a.href, text: "", loading: true }
     refresh()
-    fetch(a.href)
-      .then((r) => (r.ok ? r.text() : Promise.reject(new Error(String(r.status)))))
-      .then((text) => {
-        if (artPreview?.href === a.href) {
-          artPreview = { ...artPreview, text, loading: false }
-          refresh()
+    fetch(a.href, { cache: "no-store", credentials: "same-origin", signal: controller.signal })
+      .then(r => r.ok ? r.text() : Promise.reject(new Error(String(r.status))))
+      .then(text => {
+        if (request === previewRequest && !handle.signal.aborted && consoleCache.sameIdentity(identity) && artPreview) {
+          artPreview = { ...artPreview, text, loading: false }; refresh()
         }
       })
       .catch(() => {
-        if (artPreview?.href === a.href) {
-          artPreview = { ...artPreview, text: "", loading: false }
-          refresh()
+        if (!controller.signal.aborted && request === previewRequest && !handle.signal.aborted && consoleCache.sameIdentity(identity) && artPreview) {
+          artPreview = { ...artPreview, text: "", loading: false, error: "Could not load this file. Try again." }; refresh()
         }
       })
   }
@@ -1977,14 +2021,14 @@ export const Console = clientEntry(import.meta.url, function Console(handle: Han
     return (
       <div class="cx-page">
         <h1 class="cx-page-h">Artifacts</h1>
-        <p class="cx-page-sub">Files Controller creates for you.</p>
+        <p class="cx-page-sub">Files Controller creates for your account, available on every device.</p>
         <div class="cx-field" style={{ marginTop: "22px" }}>
           {ic(ICON.search)}
-          <input type="search" placeholder="Search artifacts" aria-label="Search artifacts" value={artSearch} mix={on("input", (event) => { artSearch = event.currentTarget.value; refresh() })} />
+          <input type="search" placeholder="Search artifacts" aria-label="Search artifacts" maxLength={200} value={artSearch} mix={on("input", (event) => updateArtifactQuery(event.currentTarget.value))} />
         </div>
         <div class="cx-tools-bar">
           <span class="grow" />
-          <button class="cx-iconpill" type="button" aria-label={artNewest ? "Sorted newest first. Switch to oldest first." : "Sorted oldest first. Switch to newest first."} title={artNewest ? "Newest first" : "Oldest first"} mix={on("click", () => { artNewest = !artNewest; refresh() })}>
+          <button class="cx-iconpill" type="button" aria-label={artNewest ? "Sorted newest first. Switch to oldest first." : "Sorted oldest first. Switch to newest first."} title={artNewest ? "Newest first" : "Oldest first"} mix={on("click", () => { artNewest = !artNewest; clearTimeout(artifactsTimer); void loadArtifacts() })}>
             {ic(ICON.filter)}
           </button>
           <div class="cx-viewtog" role="group" aria-label="Layout">
@@ -2000,7 +2044,7 @@ export const Console = clientEntry(import.meta.url, function Console(handle: Han
                   <span class="cx-art-ic">{ic(ICON.doc)}</span>
                   <div>
                     <b title={a.name}>{a.name}</b>
-                    <small title={a.from}>{fmtSize(a.size)} · {a.kind === "created" ? stamp(a.ts) : a.from}</small>
+                    <small>{fmtSize(a.size)} · {stamp(a.ts)}</small>
                   </div>
                 </>
               )
@@ -2016,15 +2060,18 @@ export const Console = clientEntry(import.meta.url, function Console(handle: Han
             })}
           </div>
         ) : (
-          <div class="cx-empty-big">
+          artifactsLoading || artifactsError ? null : <div class="cx-empty-big">
             {ic(ICON.shapes)}
-            <h3>No artifacts</h3>
-            <p>Reports, files and other artifacts you create or upload will appear here</p>
+            <h3>{artSearch.trim() ? "No matching artifacts" : "No artifacts"}</h3>
+            <p>Generated reports and files from your account will appear here. Attached uploads are not included.</p>
             <button class="cx-btn-dark" type="button" disabled={busy || chatBusy || uploading > 0} mix={on("click", startNewSession)}>
               Create an artifact
             </button>
           </div>
         )}
+        {artifactsLoading ? <p role="status">Loading artifacts…</p> : null}
+        {artifactsError ? <p role="alert">{artifactsError} <button class="cx-btn-line" type="button" mix={on("click", () => void loadArtifacts(artifactsRetryMore))}>Retry</button></p> : null}
+        {artifactsCursor && !artifactsError ? <button class="cx-btn-line" type="button" disabled={artifactsLoading} mix={on("click", () => void loadArtifacts(true))}>Load more</button> : null}
       </div>
     )
   }
@@ -2426,16 +2473,16 @@ export const Console = clientEntry(import.meta.url, function Console(handle: Han
           </div>
         </div>
         {artPreview ? (
-          <div class="cx-modal" role="dialog" aria-modal="true" aria-label={artPreview.name} mix={on("click", (event) => { if (event.target === event.currentTarget) { artPreview = null; refresh() } })}>
+          <div class="cx-modal" role="dialog" aria-modal="true" aria-label={artPreview.name} mix={on("click", (event) => { if (event.target === event.currentTarget) { closeArtifact(); refresh() } })}>
             <div class="cx-artview">
               <header>
                 <b title={artPreview.name}>{artPreview.name}</b>
                 <span>
                   <a class="cx-btn-dark" href={artPreview.href} download={artPreview.name}>Download</a>
-                  <button class="cx-ib" type="button" aria-label="Close" mix={on("click", () => { artPreview = null; refresh() })}>{ic(ICON.x)}</button>
+                  <button class="cx-ib" type="button" aria-label="Close" mix={on("click", () => { closeArtifact(); refresh() })}>{ic(ICON.x)}</button>
                 </span>
               </header>
-              {artPreview.loading ? <p class="cx-artview-loading">Loading…</p> : (
+              {artPreview.loading ? <p class="cx-artview-loading">Loading…</p> : artPreview.error ? <p role="alert">{artPreview.error} <button class="cx-btn-line" type="button" mix={on("click", () => { if (artPreview) openArtifact(artPreview) })}>Retry</button></p> : (
                 <pre>{artPreview.text.length > ART_PREVIEW_CAP
                   ? artPreview.text.slice(0, ART_PREVIEW_CAP) + `\n\n… preview truncated — use Download for the full file (${artPreview.text.length.toLocaleString()} characters)`
                   : artPreview.text}</pre>

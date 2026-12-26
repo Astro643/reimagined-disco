@@ -1,6 +1,6 @@
 import { withScheduledRun } from "./workspace-store.ts"
 import { sql } from "remix/data-table"
-import { pool, select } from "./db.ts"
+import { pool, select, withAccountWrite } from "./db.ts"
 import { fillBlueprintInputs, type DagBlueprint, type DagBlueprintRow, type DagRunNodeState, type DagRunRow } from "./dag.ts"
 
 // All DAG persistence. Blueprint rows are versioned: (user_id, key, version) is unique, and a
@@ -23,11 +23,11 @@ export async function createBlueprint(
     sql`SELECT COALESCE(MAX(version), 0) + 1 AS next FROM dag_blueprints WHERE user_id = ${userId} AND key = ${key}`,
   )
   const version = Number(versionRows[0]?.next ?? 1)
-  await pool.query(
+  await withAccountWrite(userId, client => client.query(
     `INSERT INTO dag_blueprints (id, user_id, key, version, status, weight, definition)
      VALUES ($1, $2, $3, $4, 'active', $5, $6)`,
     [id, userId, key, version, weight, JSON.stringify(definition)],
-  )
+  ))
   return {
     id,
     user_id: userId,
@@ -98,7 +98,7 @@ export async function createRun(
     return mapRun(created.rows[0])
   }
   if (scheduleAttemptId) return withScheduledRun(scheduleAttemptId,userId,id,"blueprint",insert)
-  return insert(pool)
+  return withAccountWrite(userId, insert)
 }
 
 export async function getRun(id: string, userId?: string): Promise<DagRunRow | null> {
@@ -167,7 +167,7 @@ export async function finishRun(
   error?: string,
 ) {
   await pool.query(
-    `UPDATE dag_runs SET status = $2, result = $3, error = $4, updated_at = now() WHERE id = $1`,
+    `UPDATE dag_runs SET status = CASE WHEN cancel_requested THEN 'cancelled' ELSE $2 END, result = CASE WHEN cancel_requested THEN NULL ELSE $3::jsonb END, error = CASE WHEN cancel_requested THEN 'cancelled by user' ELSE $4 END, updated_at = now() WHERE id = $1 AND status = 'processing'`,
     [runId, status, result == null ? null : JSON.stringify(result), error ?? null],
   )
 }
@@ -185,10 +185,10 @@ export async function requestCancel(runId: string, userId: string): Promise<bool
 }
 
 export async function isCancelRequested(runId: string): Promise<boolean> {
-  const rows = await select<{ cancel_requested: boolean }>(
-    sql`SELECT cancel_requested FROM dag_runs WHERE id = ${runId}`,
+  const rows = await select<{ cancel_requested: boolean; status: string }>(
+    sql`SELECT cancel_requested,status FROM dag_runs WHERE id = ${runId}`,
   )
-  return rows[0]?.cancel_requested === true
+  return !rows[0] || rows[0].status !== "processing" || rows[0].cancel_requested === true
 }
 
 function mapBlueprint(r: Record<string, unknown>): DagBlueprintRow {

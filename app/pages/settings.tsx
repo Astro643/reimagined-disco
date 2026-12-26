@@ -186,7 +186,7 @@ export function SettingsPage(handle: Handle<SettingsPageProps>) {
             <section class="wl-card" aria-labelledby="st-export">
               <CardHead id="st-export" title="Download your data" index="05" />
               <p>
-                {"A JSON file with account details, your Discord connection and schedules; up to 1,000 recent records each for runs, saved conversations, credit activity, uploads and generated files; and connected-app names when available. Run records include prompts, plans and results, not a complete step log."}
+                {"A JSON file with account details, your Discord connection and schedules; up to 1,000 recent records each for runs, saved conversations, automation launch receipts, blueprint definitions and runs, credit activity, uploads and generated files; up to 10,000 node results from those blueprint runs; and connected-app names when available. Run records include prompts, plans and results, not a complete agent step log."}
               </p>
               <p>
                 <a class="btn btn-sm" href="/settings/export" download="controller-data.json">{"Download my data"}</a>
@@ -196,7 +196,7 @@ export function SettingsPage(handle: Handle<SettingsPageProps>) {
             <section class="wl-card" aria-labelledby="st-runs">
               <CardHead id="st-runs" title="Delete run history" index="06" />
               <p>
-                {`You have ${p.runCount} stored run${p.runCount === 1 ? "" : "s"}. Deleting removes your saved conversations, prompts, plans, step logs and results. A run that is still going is cancelled first. This can't be undone, and it doesn't change anything already done in Discord.`}
+                {`You have ${p.runCount} stored run${p.runCount === 1 ? "" : "s"}. Deleting removes your saved conversations, agent and blueprint run history, generated files, prompts, plans, step logs and results. Personal blueprint definitions and schedules stay. Active work is cancelled first; an action already sent to an external service cannot be undone. This can't be undone, and it doesn't change anything already done in Discord.`}
               </p>
               <form method="post" action="/settings/delete-runs" class="wl-inline">
                 <label class="wl-check">
@@ -210,7 +210,7 @@ export function SettingsPage(handle: Handle<SettingsPageProps>) {
             <section class="wl-card wl-danger-zone st-wide" aria-labelledby="st-delete">
               <CardHead id="st-delete" title="Delete account" index="07" />
               <p>
-                {"Permanently deletes your account, run history, server connection and sign-in sessions. Running work is cancelled. It can't be undone."}
+                {"Permanently deletes your account, agent and blueprint runs, personal blueprint definitions, generated files, schedules, uploads, server connection and sign-in sessions. Running work is cancelled; actions already sent to external services cannot be undone. Shared blueprints remain. Account deletion can't be undone."}
               </p>
               <form method="post" action="/settings/delete-account" class="wl-stack">
                 <label class="wl-label">

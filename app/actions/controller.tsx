@@ -9,6 +9,7 @@ import {
   deleteLinkCodesFor,
   discordLinkFor,
   exportPersonalData,
+  withAccountWrite,
   guestPeek,
   insertLinkCode,
   isOnboarded,
@@ -345,6 +346,7 @@ export default createController(routes, {
       return serverActions.chatSave(context)
     },
     async workspaceSearch(context) { return serverActions.workspaceSearch(context) },
+    async artifactsList(context) { return serverActions.artifactsList(context) },
     async schedulesRun(context) { return serverActions.schedulesRun(context) },
     async sessionsList(context) {
       return serverActions.sessionsList(context)
@@ -830,7 +832,7 @@ export default createController(routes, {
         const base = (process.env.BETTER_AUTH_URL ?? new URL(context.request.url).origin).replace(/\/+$/, "")
         // No #fragment in the callback: Composio appends ?status=... and a fragment would
         // swallow it into the hash, so the "App connected" notice would never show.
-        const target = await (await import("../lib/composio.ts")).startConnection(user.id, app, `${base}/settings?apps=1`, accountPlan(user))
+        const target = await withAccountWrite(user.id, async () => (await import("../lib/composio.ts")).startConnection(user.id, app, `${base}/settings?apps=1`, accountPlan(user)))
         console.info(`[settings] app connect redirect: ${app} -> ${new URL(target).host}`)
         return redirect(target, 303)
       } catch (error) {
@@ -887,7 +889,7 @@ export default createController(routes, {
         await deleteAccount(user.id, email)
       } catch (error) {
         console.error("account deletion failed:", error)
-        return renderSettings(context, user, { error: "We could not finish deleting your account. Running work may already have stopped, and some apps may have been disconnected. Please try again.", status: 503 })
+        return renderSettings(context, user, { error: "We could not finish deleting your account. Running work may already have stopped, and some apps may have been disconnected. If another deletion is in progress, wait for it to finish. After an interruption, wait 15 minutes before retrying.", status: 503 })
       }
       try {
         const result = await auth.api.signOut({ headers: context.request.headers, returnHeaders: true })

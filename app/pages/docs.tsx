@@ -79,8 +79,7 @@ export function DocsPage() {
             <b>Automations.</b> Tasks that run on a daily or weekly schedule. See Scheduled runs below.
           </li>
           <li>
-            <b>Artifacts.</b> The files your runs have created and the files you attached, with search, filters and
-            sorting.
+            <b>Artifacts.</b> Generated files from your whole account, available on every device, with filename search, newest/oldest sorting and paginated results. Attached uploads are not included.
           </li>
           <li>
             <b>Connectors.</b> A searchable catalogue of apps you can connect, with the popular ones first.
