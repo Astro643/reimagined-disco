@@ -19,7 +19,7 @@ export interface PlanPageProps {
 
 const TRIAL_BENEFITS = [
   "Full agent access for 30 days",
-  "Computer — give tasks to a sandboxed machine: shell, browser, research, connected apps",
+  "Code — give tasks to a sandboxed machine: shell, browser, research, connected apps",
   "Up to $50 a month of AI credits (max $12 a week), refilled automatically",
   "See balances and recent charges in Usage; estimates appear after a run starts when available",
   "Every toolset, including browser automation and an open sandbox network",
@@ -31,7 +31,7 @@ const TRIAL_BENEFITS = [
 ]
 
 const FREE_BENEFITS = [
-  "Search and Computer in the Console, plus Automations, Artifacts and Connectors",
+  "Chat and Code in the Console, plus Automations, Artifacts and Connectors",
   "Core agent toolsets, plus a restricted sandbox shell",
   "Up to $10 a month of AI credits (max $2.50 a week), refilled automatically",
   "See balances and recent charges in Usage; estimates appear after a run starts when available",
@@ -55,7 +55,7 @@ export function PlanPage(handle: Handle<PlanPageProps>) {
           </a>
           <h1>{"Choose your plan"}</h1>
           <p class="lead">
-            {"Every plan includes Computer — a sandboxed machine for tasks — billed in AI credits priced in dollars. Trial includes up to $50 a month of compute (max $12 a week); Free up to $10 a month (max $2.50 a week). The Console's Usage panel shows exactly what's left."}
+            {"Every plan includes Code — a sandboxed machine for tasks — billed in AI credits priced in dollars. Trial includes up to $50 a month of compute (max $12 a week); Free up to $10 a month (max $2.50 a week). The Console's Usage panel shows exactly what's left."}
           </p>
           {error ? <p class="auth-err" role="alert">{error}</p> : null}
           {notice ? <p class="auth-ok" role="status">{notice}</p> : null}

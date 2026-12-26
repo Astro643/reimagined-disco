@@ -5,7 +5,7 @@ import { DocSpy } from "../ui/doc-spy.tsx"
 export const meta: PageMeta = {
   title: "Docs · Controller",
   description:
-    "How to use Controller: the Console (Search, Computer, Automations, Artifacts, Connectors and Sessions), plans, AI credits, request statuses, safety and how requests run under the hood.",
+    "How to use Controller: the Console (Chat, Code, Automations, Artifacts, Connectors and Sessions), plans, AI credits, request statuses, safety and how requests run under the hood.",
   styles: ["/site.css"],
 }
 
@@ -49,14 +49,14 @@ export function DocsPage() {
           sends you. Then describe what you want and the run starts straight away.
         </p>
         <p>To limit abuse, no more than three accounts may be created from the same network in any 24-hour period.</p>
-        <p>If you need help, ask in Search. It can answer questions about Controller and your setup.</p>
+        <p>If you need help, ask in Chat. It can answer questions about Controller and your setup.</p>
         <p>Setup briefly caches recent session summaries, automations and connection lists in IndexedDB on this device.
           The Console rechecks the server when it opens. This is a display cache, not offline execution; actions,
           permissions, credit balances and live run status still require the server. The cache is scoped to your
           account and login session, expires after two minutes, and is cleared on sign-out. Artifact galleries
           and workspace search results are not persisted. If storage is unavailable, the Console continues without it.</p>
         <p>
-          You can try Search without an account: the Console opens as soon as you visit, asks you to accept or reject
+          You can try Chat without an account: the Console opens as soon as you visit, asks you to accept or reject
           cookies, and then lets you send 5 messages. Guests can talk but not run tasks; create a free account to keep
           going.
         </p>
@@ -69,13 +69,13 @@ export function DocsPage() {
         </p>
         <ul>
           <li>
-            <b>Search.</b> A conversation that can also act. Ask a question and you get an answer; ask for work and a
+            <b>Chat.</b> A conversation that can also act. Ask a question and you get an answer; ask for work and a
             run starts right under the reply. While a run works you see its live steps, and when it finishes the
             answer arrives right in the conversation. You can switch tools off for a task, and press Stop at any
             time. Signed-out history stays in your browser; signed-in conversations are saved to your account.
           </li>
           <li>
-            <b>Computer.</b> Switch the mode under the composer from Search to Computer and every message becomes a
+            <b>Code.</b> Switch the mode under the composer from Chat to Code and every message becomes a
             task for a sandboxed machine: shell commands, a headless browser, web research, HTTP requests and your
             connected apps. Attach up to five files per task. Each run is its own disposable sandbox — nothing
             persists between tasks, and the box holds no secrets.
@@ -163,7 +163,7 @@ export function DocsPage() {
         <p>
           A run reads as a status line while it works and a result when it finishes: <b>Thinking…</b> while it plans,
           <b>Working…</b> with a tick for every finished step, then <b>Finished</b>, <b>Stopped</b> if you cancelled it,
-          or <b>Stopped with a problem</b>. Sessions and Search label the same states like this:
+          or <b>Stopped with a problem</b>. Sessions and Chat label the same states like this:
         </p>
         <ul>
           <li>
@@ -270,10 +270,10 @@ export function DocsPage() {
 
       <div class="faq">
         <details>
-          <summary>What is the difference between Search and Automations?</summary>
+          <summary>What is the difference between Chat and Automations?</summary>
           <div class="ans">
             <p>
-              Search is a conversation that can also start a run the moment you ask for work. Automations are the
+              Chat is a conversation that can also start a run the moment you ask for work. Automations are the
               same runs on a schedule — daily or weekly — with the results delivered automatically.
             </p>
           </div>

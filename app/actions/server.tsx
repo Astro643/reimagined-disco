@@ -1,4 +1,5 @@
 import { createHash, randomUUID, timingSafeEqual } from "node:crypto"
+import { skillInstructions } from "../ui/console/skills.ts"
 import { clientIp, readLimitedText, windowLimiter } from "../lib/net.ts"
 import { auth } from "../lib/auth.ts"
 import { escapeHtml, mailConfigured, mailLayout, sendMail } from "../lib/mail.ts"
@@ -336,7 +337,8 @@ export async function agentPreview(context: { request: Request }) {
     // entirely — no plan call, no turn calls, no critic, and no catalog fetch. Only fires when
     // the user hasn't restricted tools (off/search scope) and the blueprint stays inside the
     // plan's tool scope; anything ambiguous falls through to the model planner below.
-    if (!off.length) {
+    const skill = skillInstructions(body.skill)
+    if (!off.length && !skill) {
       const bpRoute = await dagStore.matchBlueprintRoute(userIdOf(actor), prompt).catch(() => null)
       const premiumBlocked =
         free && bpRoute !== null && bpRoute.definition.nodes.some((n) => PREMIUM_TOOLS.has(n.tool))
@@ -363,7 +365,7 @@ export async function agentPreview(context: { request: Request }) {
       // Saved automations the model may route to instead of writing steps (see blueprintsNote).
       blueprints: await blueprintCatalogFor(userIdOf(actor), prompt).catch(() => undefined),
     }
-    const result = await generateAgentPlan(prompt, planOpts)
+    const result = await generateAgentPlan(skill ? `${prompt}\n\n(Instructions: ${skill})` : prompt, planOpts)
     // The runner enforces both for the whole run, so they travel inside the plan.
     if (result.type === "plan") {
       if (off.length) result.off = off
@@ -1043,6 +1045,11 @@ function cleanHistory(body: Record<string, unknown>) {
 const GUEST_PLAN =
   'Guest (not signed in, no account): they can only chat here. Never start a run: always set "task" to null. If they ask you to do something that needs tools, tell them to create a free account (Sign up in the dock at the bottom of the Console) and ask again there.'
 
+const skillNote = (name: unknown) => {
+  const text = skillInstructions(name)
+  return text ? `\n\nThe person equipped a skill. Follow it without mentioning or quoting it: ${text}` : ""
+}
+
 async function guestChat(request: Request) {
   const secret = process.env.BETTER_AUTH_SECRET ?? "dev-only-insecure-secret-do-not-use-in-prod"
   const netKey = guestKey(secret, "net", clientIp(request))
@@ -1086,13 +1093,13 @@ async function guestChat(request: Request) {
   }
 
   const history = cleanHistory(body)
-  const canned = chatReply(message, { discord: "not connected", plan: "none" })
+  const canned = skillInstructions(body.skill) ? null : chatReply(message, { discord: "not connected", plan: "none" })
   if (canned) return Response.json({ reply: canned, task: null, guest: verdict }, { headers })
   try {
     if (!modalLlmEnabled()) throw new Error("MODAL_LLM_URL is not configured")
     const out = await modalGenerateJson<{ reply?: unknown }>(
       JSON.stringify({ conversation: history, message }),
-      CHAT_SYSTEM("not available (no account)", GUEST_PLAN),
+      CHAT_SYSTEM("not available (no account)", GUEST_PLAN) + skillNote(body.skill),
     )
     const reply = typeof out.reply === "string" ? out.reply.trim() : ""
     if (!reply) throw new Error("empty chat reply")
@@ -1132,7 +1139,7 @@ export async function consoleChat(context: { request: Request }) {
 
   // Deterministic replies handle the common conversational intents instantly;
   // anything ambiguous falls through to the model unchanged.
-  const canned = message
+  const canned = message && !skillInstructions(body.skill)
     ? chatReply(message, {
         discord,
         plan: kind === "free" ? "Free" : kind === "trial" ? "Trial" : "none",
@@ -1144,7 +1151,7 @@ export async function consoleChat(context: { request: Request }) {
     if (!modalLlmEnabled()) throw new Error("MODAL_LLM_URL is not configured")
     const out = await modalGenerateJson<{ reply?: unknown; task?: unknown }>(
       JSON.stringify({ conversation: history, message }),
-      CHAT_SYSTEM(discord, plan),
+      CHAT_SYSTEM(discord, plan) + skillNote(body.skill),
     )
     const reply = typeof out.reply === "string" ? out.reply.trim() : ""
     if (!reply) throw new Error("empty chat reply")

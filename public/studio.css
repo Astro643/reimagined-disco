@@ -173,3 +173,12 @@ html{scroll-padding-top:92px}
 }
 @keyframes cx-rise{from{opacity:0;translate:0 14px}}
 @keyframes cx-pour{from{opacity:0;scale:.82 .55;translate:0 18px}}
+
+/* Keep the reading column in the middle of the framed page. */
+.content .page,.content .prose{width:100%;max-width:760px;margin-inline:auto}
+
+/* One empty state across console pages: same spacing and type, no framing rules. */
+.cx .cx-page .cx-empty,.cx .cx-page .cx-empty-big{margin:0;padding:72px 16px 32px;border:0;text-align:center}
+.cx .cx-page .cx-empty b,.cx .cx-page .cx-empty-big h3{display:block;font-size:18px;font-weight:500;color:var(--cx-ink)}
+.cx .cx-page .cx-empty p,.cx .cx-page .cx-empty-big p{max-width:400px;margin:6px auto 18px;font-size:14px;color:var(--cx-muted);text-wrap:balance}
+.cx .cx-workspace-results:has(> .cx-empty),.cx .cx-automations-minimal .cx-auto-list:not(:has(*)){border-top:0}

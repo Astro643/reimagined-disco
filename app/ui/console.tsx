@@ -66,7 +66,7 @@ export const Console = clientEntry(import.meta.url, function Console(handle: Han
   let drawerSearch = ""
   let view: View = "home"
   let mode: Mode = "search"
-  // One-time nudge toward Computer; cleared the first time the person switches to it.
+  // One-time nudge toward Code; cleared the first time the person switches to it.
   let computerHint = true
   let userId = boot?.id ?? ""
   let cacheScope = boot?.cacheScope ?? ""
@@ -481,6 +481,11 @@ export const Console = clientEntry(import.meta.url, function Console(handle: Han
     }
   }
 
+  // When each list last answered (0 = never). A page shows what it holds and refetches only if older than FRESH_MS.
+  const FRESH_MS = 10_000
+  let artifactsAt = 0
+  let searchAt = 0
+
   const loadSchedules = async () => {
     if (schedulesLoading) return
     schedulesLoading = true
@@ -500,7 +505,7 @@ export const Console = clientEntry(import.meta.url, function Console(handle: Han
       }
       else schedulesError = reason(r,"Could not load automations.")
     } catch {
-      if (consoleCache.current(stamp) && !handle.signal.aborted) schedulesError = "Could not load automations. Try Refresh."
+      if (consoleCache.current(stamp) && !handle.signal.aborted) schedulesError = "Could not load automations."
     } finally {
       if (request !== schedulesRequest) return
       schedulesLoading = false
@@ -571,7 +576,7 @@ export const Console = clientEntry(import.meta.url, function Console(handle: Han
     artifactsLoading = true; artifactsError = ""; artifactsRetryMore = more
     if (!more) {
       const cached = !artSearch.trim() && artNewest ? consoleCache.read<{ artifacts: AccountArtifact[]; nextCursor: string | null }>(CONSOLE_CACHE_PATHS[4]) : undefined
-      accountArtifacts = cached?.artifacts ?? []; artifactsCursor = cached?.nextCursor ?? null
+      if (cached && !accountArtifacts.length) { accountArtifacts = cached.artifacts; artifactsCursor = cached.nextCursor }
     }
     refresh()
     try {
@@ -584,16 +589,22 @@ export const Console = clientEntry(import.meta.url, function Console(handle: Han
     } catch {
       if (!controller.signal.aborted && request === artifactsRequest && consoleCache.sameIdentity(identity)) artifactsError = "Could not load your artifacts. Try again."
     } finally {
-      if (request === artifactsRequest && !handle.signal.aborted) { artifactsLoading = false; refresh() }
+      if (request === artifactsRequest && !handle.signal.aborted) { artifactsLoading = false; artifactsAt = Date.now(); refresh() }
     }
   }
   const updateArtifactQuery = (value: string) => {
     artSearch = value.slice(0, 200)
+    artifactsAt = 0
     artifactsRequest++; artifactsController?.abort(); clearTimeout(artifactsTimer)
     accountArtifacts = []; artifactsCursor = null; artifactsError = ""; artifactsLoading = true
     artifactsTimer = setTimeout(() => void loadArtifacts(), 250)
     refresh()
   }
+
+  // Static rows that hold the space while a first load is in flight.
+  const placeholder = (label: string) => (
+    <div class="cx-ph" role="status"><span class="sr-only">{label}</span><i /><i /><i /></div>
+  )
 
   const searchWorkspace = async (more = false) => {
     searchController?.abort()
@@ -604,7 +615,6 @@ export const Console = clientEntry(import.meta.url, function Console(handle: Han
     workspaceSearchLoading = true
     workspaceSearchRetryMore = more
     workspaceSearchError = ""
-    if (!more) { workspaceResults = []; workspaceCursor = null }
     refresh()
     try {
       const params = new URLSearchParams({ q: workspaceQuery.trim() })
@@ -616,11 +626,12 @@ export const Console = clientEntry(import.meta.url, function Console(handle: Han
     } catch {
       if (!controller.signal.aborted && request === workspaceSearchRequest) workspaceSearchError = "Could not search your workspace. Try again."
     } finally {
-      if (request === workspaceSearchRequest) { workspaceSearchLoading = false; refresh() }
+      if (request === workspaceSearchRequest) { workspaceSearchLoading = false; searchAt = Date.now(); refresh() }
     }
   }
   const updateWorkspaceQuery = (value: string) => {
     workspaceQuery = value.slice(0,200)
+    searchAt = 0
     workspaceSearchRequest++
     searchController?.abort()
     clearTimeout(workspaceSearchTimer)
@@ -690,7 +701,7 @@ export const Console = clientEntry(import.meta.url, function Console(handle: Han
       runSessions = []; schedules = []; sessionsState = "idle"
       schedulesRequest++; schedulesLoading = false; schedulesError = ""
       workspaceSearchRequest++; searchController?.abort(); clearTimeout(workspaceSearchTimer)
-      workspaceResults = []; workspaceCursor = null; workspaceSearchError = ""; workspaceSearchLoading = false
+      workspaceResults = []; workspaceCursor = null; workspaceSearchError = ""; workspaceSearchLoading = false; searchAt = 0; artifactsAt = 0; schedulesAt = 0
       automationRequestIds.clear(); automationAcceptedIds.clear(); automationMessages.clear(); expandedAutomations.clear(); runningSchedules.clear()
       resetArtifacts()
       sessionsRequest++; connectorsRequest++
@@ -738,6 +749,9 @@ export const Console = clientEntry(import.meta.url, function Console(handle: Han
     scrollDown()
     loadDiscord()
     loadSchedules()
+    // Fetched up front so these pages are ready before they are opened.
+    void loadArtifacts()
+    void searchWorkspace()
     void loadRunSessions(true)
     void restoreChat()
     void loadConnectors(true)
@@ -876,6 +890,7 @@ export const Console = clientEntry(import.meta.url, function Console(handle: Han
       const r = await api<PreviewData>("/api/controller/agent/preview", {
         body: {
           prompt,
+          ...(equipped && origin !== "task" ? { skill: equipped } : {}),
           tz: Intl.DateTimeFormat().resolvedOptions().timeZone,
           off: origin === "computer" ? ["browser", "research", "subagents"] : [],
           files: attachments.map((file) => file.id),
@@ -906,8 +921,8 @@ export const Console = clientEntry(import.meta.url, function Console(handle: Han
     busy = false
     if (!handle.signal.aborted) {
       const estimate = plan?.estimate_cents ? ` — about ${centsMoney(plan.estimate_cents)} of AI credits` : ""
-      // Computer answers in the thread, so only Automations (has no thread) reports under the box; chat and
-      // Computer runs get the estimate as a thread note instead.
+      // Code answers in the thread, so only Automations (has no thread) reports under the box; chat and
+      // Code runs get the estimate as a thread note instead.
       if (origin === "task" && (problem || plan)) say(problem ?? `Started${estimate}.`, Boolean(problem))
       else if (!problem && plan?.estimate_cents && origin !== "task") pushAssistant(`Started — about ${centsMoney(plan.estimate_cents)} of AI credits.`)
       refresh()
@@ -915,6 +930,9 @@ export const Console = clientEntry(import.meta.url, function Console(handle: Han
     }
     return problem
   }
+
+  // The equipped skill: sent by name with each message until removed.
+  let equipped = ""
 
   const sendChat = async (text: string) => {
     const history = messages.slice(-8).map(({ role, text: t }) => ({ role, text: t }))
@@ -936,7 +954,7 @@ export const Console = clientEntry(import.meta.url, function Console(handle: Han
     try {
       // Tier 1: the deterministic template layer, same one the server runs first — instant and free.
       // It needs the live Discord/plan context, so it only answers once both are known.
-      if (discordLoaded && userPlan !== null) {
+      if (!equipped && discordLoaded && userPlan !== null) {
         const canned = chatReply(text, {
           discord: discord.connected ? `connected (${discord.guild?.name ?? "Discord server"})` : "not connected",
           plan: userPlan === "trial" ? "Trial" : userPlan === "free" ? "Free" : "none",
@@ -950,6 +968,7 @@ export const Console = clientEntry(import.meta.url, function Console(handle: Han
         body: {
           message: text,
           history,
+          ...(equipped ? { skill: equipped } : {}),
           ...(isGuest ? { consent: consent === "accepted" ? "accepted" : "rejected" } : {}),
         },
         timeout: SLOW_API_MS,
@@ -988,7 +1007,7 @@ export const Console = clientEntry(import.meta.url, function Console(handle: Han
     }
   }
 
-  // Computer mode: the message goes straight into a compute run (no chat-model preamble — the run's
+  // Code mode: the message goes straight into a compute run (no chat-model preamble — the run's
   // own answer arrives in the thread when it finishes, same as Search-spawned runs).
   const sendComputer = async (text: string) => {
     messages = [...messages, { role: "user" as const, text, ts: Date.now() }].slice(-MAX_CHAT_ITEMS)
@@ -1015,7 +1034,7 @@ export const Console = clientEntry(import.meta.url, function Console(handle: Han
     event.preventDefault()
     const text = draft().trim()
     if (!text || chatBusy || busy) return
-    // Automations writes schedules and tasks directly; on the main screen Computer runs sandboxed
+    // Automations writes schedules and tasks directly; on the main screen Code runs sandboxed
     // compute tasks conversationally and Search is a conversation.
     if (view === "automations") void startGoal(text, "task")
     else if (view === "home" && mode === "computer") void sendComputer(text)
@@ -1549,20 +1568,18 @@ export const Console = clientEntry(import.meta.url, function Console(handle: Han
     popup = ""
     menuOpen = false
     drawerSearch = ""
-    if (next === "workspace-search") void searchWorkspace()
-    if (next === "artifacts") void loadArtifacts()
-    if (next === "automations") void loadSchedules()
+    if (next === "workspace-search" && Date.now() - searchAt > FRESH_MS) void searchWorkspace()
+    if (next === "artifacts" && Date.now() - artifactsAt > FRESH_MS) void loadArtifacts()
+    if (next === "automations" && Date.now() - schedulesAt > FRESH_MS) void loadSchedules()
     if (next === "plugins") void loadConnectors()
     refresh()
     if (next === "home") setTimeout(focusInput, 30)
   }
 
-  // Keeps anything already typed: it becomes the text the skill works on.
-  const useSkill = (prompt: string) => {
-    const typed = chatDraft.trim()
+  const useSkill = (name: string) => {
+    equipped = name
     menuOpen = false
-    if (view !== "automations") goView("home")
-    setDraft((prompt + typed).slice(0, 2000))
+    goView("home")
     refresh()
     setTimeout(focusInput, 30)
   }
@@ -1608,7 +1625,7 @@ export const Console = clientEntry(import.meta.url, function Console(handle: Han
 
   const pick = (pool: string[]) => [0, 1, 2].map((i) => pool[(ideaSeed * 3 + i) % pool.length]).filter((v, i, all) => all.indexOf(v) === i)
 
-  // Search / Computer pill in the bottom left of the message box. The white thumb slides to the chosen side.
+  // Chat / Code pill in the bottom left of the message box. The white thumb slides to the chosen side.
   // Switching can rebuild the message box (each mode has its own layout), so the slide is started from here
   // after the next render rather than left to a CSS transition on an element that may be brand new.
   let modeThumb: HTMLElement | null = null
@@ -1639,8 +1656,8 @@ export const Console = clientEntry(import.meta.url, function Console(handle: Han
   const modeSwitch = () => (
     <div class={mode === "computer" ? "cx-modes computer" : "cx-modes"} role="tablist" aria-label="Mode">
       <span class="cx-modes-thumb" aria-hidden="true" mix={ref((node) => { modeThumb = node as HTMLElement })} />
-      {([["search", "Search", ICON.search], ["computer", "Computer", ICON.laptop]] as const).map(([m, label, icon]) => (
-        <button key={m} type="button" role="tab" aria-selected={mode === m ? "true" : "false"} title={m === "search" ? "Search — ask questions or start work" : "Computer — give tasks to a sandboxed machine"} mix={on("click", () => setMode(m))}>
+      {([["search", "Chat", ICON.chat], ["computer", "Code", ICON.prompt]] as const).map(([m, label, icon]) => (
+        <button key={m} type="button" role="tab" aria-selected={mode === m ? "true" : "false"} title={m === "search" ? "Chat — ask questions or start work" : "Code — give tasks to a sandboxed machine"} mix={on("click", () => setMode(m))}>
           {ic(icon)}
           {label}
         </button>
@@ -1655,7 +1672,7 @@ export const Console = clientEntry(import.meta.url, function Console(handle: Han
     const inputDisabled = chatBusy || busy || guestLocked
     const value = draft().trim()
     // Search has no shell to open files with; attaching is for tasks that can use files
-    // (Automations, and the Computer mode on the main screen).
+    // (Automations, and the Code mode on the main screen).
     const canAttach = (userPlan === "trial" || userPlan === "free") && (view === "automations" || view === "home")
     const dir = o.dock ? "up" : "down"
     const placeholder = guestLocked
@@ -1771,7 +1788,7 @@ export const Console = clientEntry(import.meta.url, function Console(handle: Han
                         </button>
                         <hr />
                         {SKILLS.map((skill) => (
-                          <button key={skill.name} class="cx-item" type="button" role="menuitem" title={skill.text} mix={on("click", () => useSkill(skill.prompt))}>
+                          <button key={skill.name} class="cx-item" type="button" role="menuitem" title={skill.text} mix={on("click", () => useSkill(skill.name))}>
                             <span>{skill.name}</span>
                           </button>
                         ))}
@@ -1829,9 +1846,16 @@ export const Console = clientEntry(import.meta.url, function Console(handle: Han
           {!isGuest && view === "home" ? (
             <div class="cx-under">
               {modeSwitch()}
+              {equipped && view === "home" ? (
+                <button type="button" class="cx-skill" aria-label={"Remove skill: " + equipped} title="Remove skill" mix={on("click", () => { equipped = ""; refresh() })}>
+                  {ic(ICON.sparkle)}
+                  {equipped}
+                  {ic(ICON.x)}
+                </button>
+              ) : null}
               {mode === "search" && computerHint ? (
-                <button type="button" class="cx-mode-hint" title="Computer runs tasks on a sandboxed machine" mix={on("click", () => setMode("computer"))}>
-                  Try Computer
+                <button type="button" class="cx-mode-hint" title="Code runs tasks on a sandboxed machine" mix={on("click", () => setMode("computer"))}>
+                  Try Code
                 </button>
               ) : null}
               {!o.dock && !o.auto ? (
@@ -1939,7 +1963,7 @@ export const Console = clientEntry(import.meta.url, function Console(handle: Han
           >
             {chatView()}
           </section>
-          <div class="cx-dock">
+          <div class="cx-compose-dock">
             {guestBlock() ?? composer({ dock: true })}
             {guestConsent()}
             {guestNote()}
@@ -1964,7 +1988,7 @@ export const Console = clientEntry(import.meta.url, function Console(handle: Han
     return (
       <div class="cx-hero">
         <div class="cx-mark">{ic(computer ? ICON.code : ICON.monitor)}</div>
-        <h1 class="cx-h1">{computer ? "What should your computer do?" : "What should we work on?"}</h1>
+        <h1 class="cx-h1">{computer ? "What should we build?" : "What should we work on?"}</h1>
         <p class="cx-sub">{computer ? "Runs code and works with files in a sandboxed computer, metered in AI credits." : "Describe a goal and follow each step as the agent works."}</p>
         {composer()}
         {computer ? computerChips() : chips()}
@@ -1997,12 +2021,10 @@ export const Console = clientEntry(import.meta.url, function Console(handle: Han
   const workspaceSearchView = () => (
     <div class="cx-page cx-workspace-search">
       <h1 class="cx-page-h">Search workspace</h1>
-      <p class="cx-page-sub">Find saved conversations, runs and generated files.</p>
       <div class="cx-field" style={{ marginTop: "20px" }}>
         {ic(ICON.search)}
         <input type="search" aria-label="Search sessions and artifacts" placeholder="Search sessions and artifacts" maxLength={200} value={workspaceQuery} mix={on("input", (event) => updateWorkspaceQuery(event.currentTarget.value))} />
       </div>
-      <p class="cx-side-note">Searches titles, messages, run results, filenames and file contents. Newest first.</p>
       {workspaceSearchError ? <p role="alert">{workspaceSearchError} <button class="cx-btn-line" type="button" mix={on("click", () => void searchWorkspace(workspaceSearchRetryMore))}>Retry</button></p> : null}
       <div class="cx-workspace-results" aria-live="polite" aria-busy={workspaceSearchLoading ? "true" : "false"}>
         {workspaceResults.map((result) => (
@@ -2015,7 +2037,7 @@ export const Console = clientEntry(import.meta.url, function Console(handle: Han
             <span>{result.snippet}</span>
           </button>
         ))}
-        {workspaceSearchLoading ? <p role="status">Searching…</p> : !workspaceResults.length && !workspaceSearchError ? <div class="cx-empty">
+        {workspaceSearchLoading && !searchAt && !workspaceResults.length ? placeholder("Searching") : !workspaceResults.length && !workspaceSearchError ? <div class="cx-empty">
           <b>{workspaceQuery.trim() ? "No matches" : "Nothing saved yet"}</b>
           <p>{workspaceQuery.trim() ? "Try a shorter phrase or a filename." : "Your saved sessions and generated files will appear here."}</p>
         </div> : null}
@@ -2033,20 +2055,17 @@ export const Console = clientEntry(import.meta.url, function Console(handle: Han
       <div class="cx-automation-toolbar">
         <h1 class="cx-page-h">Automations</h1>
         <span class="grow" />
-        <button class="cx-btn-line" type="button" disabled={schedulesLoading} mix={on("click", () => void loadSchedules())}>Refresh</button>
         <button class="cx-btn-dark" type="button" disabled={busy || chatBusy || uploading > 0} mix={on("click", createAutomation)}>New automation</button>
       </div>
-      <p class="cx-page-sub">Daily and weekly tasks. Next-run dates are shown in your local time.</p>
       {automationComposer ? <section class="cx-automation-create" aria-label="Create automation">
-        <p class="cx-side-note">For example: every day at 9am: summarize the latest project updates.</p>
         {composer({ auto: true })}
         <button class="cx-btn-line" type="button" disabled={busy} mix={on("click", () => { automationComposer = false; refresh() })}>Close</button>
       </section> : null}
-      {schedulesError ? <p role="alert">{schedulesError}</p> : null}
-      {schedulesLoading && !schedules.length ? <p role="status">Loading automations…</p> : null}
-      {!schedulesLoading && !schedules.length && !schedulesError ? <div class="cx-empty">
+      {schedulesError ? <p role="alert">{schedulesError} <button class="cx-btn-line" type="button" disabled={schedulesLoading} mix={on("click", () => void loadSchedules())}>Retry</button></p> : null}
+      {schedulesLoading && !schedulesAt && !schedules.length ? placeholder("Loading automations") : null}
+      {schedulesAt && !schedules.length && !schedulesError ? <div class="cx-empty">
         <b>No automations yet</b>
-        <p>Choose New automation, then describe a task and when to run it, like “every day at 9am: summarize project updates”.</p>
+        <p>Try “every day at 9am: summarize project updates”.</p>
       </div> : null}
       <div class="cx-auto-list" aria-label="Your automations">
         {schedules.map((schedule) => {
@@ -2112,7 +2131,6 @@ export const Console = clientEntry(import.meta.url, function Console(handle: Han
     return (
       <div class="cx-page">
         <h1 class="cx-page-h">Artifacts</h1>
-        <p class="cx-page-sub">Files Controller creates for your account, available on every device.</p>
         <div class="cx-field" style={{ marginTop: "22px" }}>
           {ic(ICON.search)}
           <input type="search" placeholder="Search artifacts" aria-label="Search artifacts" maxLength={200} value={artSearch} mix={on("input", (event) => updateArtifactQuery(event.currentTarget.value))} />
@@ -2151,16 +2169,16 @@ export const Console = clientEntry(import.meta.url, function Console(handle: Han
             })}
           </div>
         ) : (
-          artifactsLoading || artifactsError ? null : <div class="cx-empty-big">
+          (artifactsLoading && !artifactsAt) || artifactsError ? null : <div class="cx-empty-big">
             {ic(ICON.shapes)}
             <h3>{artSearch.trim() ? "No matching artifacts" : "No artifacts"}</h3>
-            <p>Generated reports and files from your account will appear here. Attached uploads are not included.</p>
+            <p>Files Controller creates will appear here.</p>
             <button class="cx-btn-dark" type="button" disabled={busy || chatBusy || uploading > 0} mix={on("click", startNewSession)}>
               Create an artifact
             </button>
           </div>
         )}
-        {artifactsLoading ? <p role="status">Loading artifacts…</p> : null}
+        {artifactsLoading && !artifactsAt && !accountArtifacts.length ? placeholder("Loading artifacts") : null}
         {artifactsError ? <p role="alert">{artifactsError} <button class="cx-btn-line" type="button" mix={on("click", () => void loadArtifacts(artifactsRetryMore))}>Retry</button></p> : null}
         {artifactsCursor && !artifactsError ? <button class="cx-btn-line" type="button" disabled={artifactsLoading} mix={on("click", () => void loadArtifacts(true))}>Load more</button> : null}
       </div>
@@ -2210,7 +2228,6 @@ export const Console = clientEntry(import.meta.url, function Console(handle: Han
         <div class="cx-page-head">
           <div>
             <h1 class="cx-page-h">Connectors</h1>
-            <p class="cx-page-sub">Extend what Controller can do with connected apps</p>
           </div>
           <a class="cx-btn-dark" href="/settings?apps=1">
             {ic(ICON.plug)}
@@ -2254,13 +2271,13 @@ export const Console = clientEntry(import.meta.url, function Console(handle: Han
                   <b>{skill.name}</b>
                   <p>{skill.text}</p>
                 </div>
-                <button class="cx-btn-line" type="button" aria-label={"Use " + skill.name} mix={on("click", () => useSkill(skill.prompt))}>Use</button>
+                <button class="cx-btn-line" type="button" aria-label={"Use " + skill.name} mix={on("click", () => useSkill(skill.name))}>Use</button>
               </div>
             ))}
           </div>
         ) : (
           <>
-            {connectors.state === "loading" && !connectors.items.length ? <p class="cp-empty">Loading connectors…</p> : null}
+            {connectors.state === "loading" && !connectors.items.length ? placeholder("Loading connectors") : null}
             {connectors.state === "error" ? (
               <div class="cx-empty-big">
                 {ic(ICON.sparkle)}
@@ -2279,14 +2296,12 @@ export const Console = clientEntry(import.meta.url, function Console(handle: Han
             {common.length ? (
               <>
                 <h2 class="cx-cat">Popular</h2>
-                <p class="cx-cat-sub">Apps most people connect first.</p>
                 <div class="cx-cards">{common.map(card)}</div>
               </>
             ) : null}
             {more.length ? (
               <>
                 <h2 class="cx-cat">More connectors</h2>
-                <p class="cx-cat-sub">Everything else Controller can connect to.</p>
                 <div class="cx-cards">{more.map(card)}</div>
               </>
             ) : null}
@@ -2350,7 +2365,7 @@ export const Console = clientEntry(import.meta.url, function Console(handle: Han
             <div class="cx-sec-head">
               <span>Sessions</span>
             </div>
-            {sessionsState === "loading" && !runSessions.length ? <p class="cx-side-note">Loading sessions…</p> : null}
+            {sessionsState === "loading" && !runSessions.length ? placeholder("Loading sessions") : null}
             {sessionsState === "error" ? (
               <p class="cx-side-note">
                 Could not load sessions.{" "}

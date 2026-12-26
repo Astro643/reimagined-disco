@@ -1,6 +1,6 @@
 import { createIndexedDbPersistence, type SnapshotPersistence } from "./indexed-db.ts"
 
-// Short-lived display data only. Never use these snapshots for authorization or billing.
+// Display data only, shown at once while a fresh copy loads. Never use these snapshots for authorization or billing.
 export const CONSOLE_CACHE_PATHS = [
   "/api/controller/sessions",
   "/api/controller/schedules",
@@ -9,7 +9,7 @@ export const CONSOLE_CACHE_PATHS = [
   "/api/controller/artifacts?q=&order=newest",
 ] as const
 const PREFIX = "controller_console_cache_v1:"
-export const CONSOLE_CACHE_TTL_MS = 120_000
+export const CONSOLE_CACHE_TTL_MS = 24 * 60 * 60 * 1000
 const MAX_BYTES = 512_000
 
 export interface CacheStorage {

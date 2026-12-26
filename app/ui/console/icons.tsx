@@ -1,6 +1,8 @@
 // Icon path data and the small icon/idea components shared across Console views.
 
 export const ICON = {
+  chat: ["M7.9 20A9 9 0 1 0 4 16.1L2 22z", "M8 10.5h8", "M8 14h5"],
+  prompt: ["M4.2 5.6C4 4.4 5.2 3.6 6.3 4.2l8.9 4.8c1.2.6 1.2 2.4 0 3l-8.9 4.8c-1.1.6-2.3-.2-2.1-1.4.3-1.6 2.3-3.2 2.3-4.9S4.5 7.2 4.2 5.6z", "M13 20h8"],
   repeat: ["M17 2l4 4-4 4", "M3 11v-1a4 4 0 0 1 4-4h14", "M7 22l-4-4 4-4", "M21 13v1a4 4 0 0 1-4 4H3"],
   history: ["M3 12a9 9 0 1 0 3-6.7L3 8", "M3 3v5h5", "M12 7v5l3 2"],
   plus: ["M12 5v14M5 12h14"],

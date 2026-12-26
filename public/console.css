@@ -224,8 +224,8 @@
 .cx-thread{display:flex;flex-direction:column;height:100%}
 .cx-list{flex:1;min-height:0;overflow-y:auto;padding:10px 16.5px 6.5px}
 .cx-list>*{width:min(760px,100%);margin-left:auto;margin-right:auto}
-.cx-dock{flex:none;padding:5px 16.5px 15px}
-.cx-dock>*{width:min(800px,100%);margin:0 auto}
+.cx-compose-dock{flex:none;padding:5px 16.5px 15px}
+.cx-compose-dock>*{width:min(800px,100%);margin:0 auto}
 .cx .cp-chat{display:flex;flex-direction:column;gap:15px;padding:8px 0}
 .cx .cp-msg{max-width:88%;font-size:14px;line-height:1.6;white-space:pre-wrap;overflow-wrap:anywhere}
 .cx .cp-msg.user{align-self:flex-end;background:#f0f1ee;border-radius:18px 18px 6px 18px;padding:9px 13px}
@@ -484,7 +484,7 @@
   .cx-effort{display:none}
     .cx-menu.wide{width:min(340px,calc(100vw - 48px))}
 }
-@media (max-width:430px){.cx-mode-hint{display:none!important}.cx-mic{display:none}.cx-modes button{padding:4px 7.5px;font-size:12px}.cx-modes button svg{display:none}}
+@media (max-width:430px){.cx-mode-hint{display:none!important}.cx-mic{display:none}.cx-modes button{padding:4px 7.5px;font-size:12px}}
 @media (prefers-reduced-motion:reduce){.cx *{animation:none!important;transition:none!important}}
 
 /* ---------- Teammates ---------- */
@@ -592,7 +592,7 @@ a.cx-btn-dark,a.cx-btn-line{text-decoration:none}
 .cx-guest-note a{color:var(--cx-accent)}
 .cx-guest-note a:hover,.cx-guest-note button:hover{text-decoration:underline}
 .cx-guest-note button{color:inherit;text-decoration:underline;text-underline-offset:2px}
-.cx-dock .cx-guest-card{width:min(800px,100%)}
+.cx-compose-dock .cx-guest-card{width:min(800px,100%)}
 
 /* ---------- Polish ---------- */
 .cx-chips{flex-wrap:wrap;justify-content:center;overflow:visible;padding-right:0;gap:8px}
@@ -652,8 +652,9 @@ button.cx-art{width:100%;font:inherit;text-align:left;cursor:pointer;color:inher
 .cx .cx-h1{font-size:26px;font-weight:500;letter-spacing:-.02em}
 .cx .cx-composer{max-width:680px;margin-inline:auto;width:100%}
 .cx .cx-box{border-radius:22px;box-shadow:0 2px 16px rgba(25,25,25,.06)}
-.cx .cx-modes{background:none;border-color:transparent}
-.cx .cx-modes-thumb{background:var(--cx-hover);box-shadow:none}
+.cx .cx-modes{background:var(--cx-hover);border-color:transparent}
+.cx .cx-modes button{gap:6px;padding:5px 12px;font-size:13px;font-weight:500}
+.cx .cx-modes-thumb{background:#fff;box-shadow:0 0 0 1px var(--cx-line),0 1px 3px rgba(25,25,25,.08)}
 .cx .cx-sess-row .cx-sess{color:var(--cx-ink2)}
 
 /* Interaction polish */
@@ -789,3 +790,9 @@ button.cx-art{width:100%;font:inherit;text-align:left;cursor:pointer;color:inher
 /* Text-only sidebar navigation. */
 .cx .cx-nav .cx-nav-item svg{display:none}
 .cx .cx-nav .cx-nav-item{padding:7px 8px}
+
+.cx-ph{display:grid;gap:8px;margin-top:16px}
+.cx-ph i{display:block;height:52px;border-radius:12px;background:var(--cx-hover)}
+
+.cx .cx-skill{display:inline-flex;align-items:center;gap:6px;padding:5px 10px;border-radius:999px;background:var(--cx-hover);font-size:13px;font-weight:500;white-space:nowrap}
+.cx .cx-skill svg{width:14px;height:14px}

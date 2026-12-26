@@ -145,7 +145,7 @@ export const DEBIT_LABELS: Record<string, string> = {
   model_turn: "Model step",
   model_critic: "Review",
   model_chat: "Chat",
-  sandbox_exec: "Computer time",
+  sandbox_exec: "Code time",
   sandbox_browse: "Browser",
   sandbox_research: "Deep research",
   web_search_parallel: "Web search",
@@ -190,7 +190,7 @@ export const stamp = (ts: number) => {
 // To add a view (e.g. "computer"): extend this union, add a nav button in the sidebar,
 // a branch in the cx-body switch at the bottom, and a goView() call site.
 export type View = "workspace-search" | "home" | "automations" | "artifacts" | "plugins"
-// The main screen works in one of two modes: Search (conversations + light tasks) or Computer
+// The main screen works in one of two modes: Search (conversations + light tasks) or Code
 // (sandboxed compute tasks). Persisted so it survives reloads, like the old Teammates mode did.
 export type Mode = "search" | "computer"
 export const MODE_KEY = "console_mode_v2"
@@ -235,4 +235,4 @@ export interface ConsoleViewer {
   guestLeft?: number
 }
 
-export const GUEST_IDEAS = ["What can Controller do?", "What is Computer?", "What does the Trial include?", "Is my data safe?"]
+export const GUEST_IDEAS = ["What can Controller do?", "What is Code?", "What does the Trial include?", "Is my data safe?"]

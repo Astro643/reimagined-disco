@@ -473,3 +473,17 @@ body:has(.ob){background:#CFCFCB}
   .btn{transition:scale .35s cubic-bezier(.3,2,.5,1),filter .15s,background-color .15s}
   .btn:active{transform:none;scale:.95}
 }
+
+/* ---------- Page polish (static only, no motion) ---------- */
+@layer base {
+.btn,.btn:hover{border-radius:999px}
+.btn:hover{background:var(--mono-bg)}
+.btn-primary:hover{background:#000}
+.rail-link,.foot-links{font-family:var(--sans);letter-spacing:0;text-transform:none}
+.head h2{font-weight:500}
+.head p,.lead,.rail-text,.content p,.content li{text-wrap:pretty}
+.content p,.content li{line-height:1.65}
+.cells{border-radius:14px;overflow:hidden;border-right:1px solid var(--border);border-bottom:1px solid var(--border)}
+section.block:last-of-type{padding-bottom:72px}
+@media (max-width:640px){section.block{padding-top:56px}section.block.first{padding-top:0}.cta .btn{width:100%}}
+}

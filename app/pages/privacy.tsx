@@ -22,7 +22,7 @@ export function PrivacyPage() {
         <p>
           This policy applies to this website, its Console, and the Discord bot account the Service operates
           (together, the "Service"). Signed-in users can ask an agent to research, work with files and code, or act in
-          connected accounts, including Discord. Guests can use limited Search conversations without starting runs.
+          connected accounts, including Discord. Guests can use limited Chat conversations without starting runs.
         </p>
 
         <h2>What we handle</h2>
@@ -70,7 +70,7 @@ export function PrivacyPage() {
             with your account so it can run on schedule. We also store launch receipts with the trigger, time, outcome, a brief failure note when available, and a link to the run.
           </li>
           <li>
-            <b>Console conversations.</b> Messages you send in Search are used to write a reply, and to
+            <b>Console conversations.</b> Messages you send in Chat are used to write a reply, and to
             start a run when you ask for work. When you are signed in, your conversations are saved with your
             account so you can reopen them on any device. We do not save guest conversations in our application database. Any run a message starts is stored as described under
             "Request history".
@@ -138,9 +138,9 @@ export function PrivacyPage() {
           </li>
         </ul>
 
-        <h2 id="cookies">Cookies and guest Search</h2>
+        <h2 id="cookies">Cookies and guest Chat</h2>
         <p>
-          The Console opens as soon as you visit. Until you sign in you are a guest and can send a few Search messages
+          The Console opens as soon as you visit. Until you sign in you are a guest and can send a few Chat messages
           (5 per 24 hours). Guests can talk but cannot start runs. Before your first message the Console asks you to accept
           or reject cookies, and remembers your choice in your browser.
         </p>

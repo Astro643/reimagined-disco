@@ -199,7 +199,7 @@ export function WelcomePage(handle: Handle<WelcomePageProps>) {
                 <li>
                   {"Connecting an app like Gmail, Calendar, Slack or Notion opens that service's own sign-in page — you briefly leave Controller and come straight back. Controller never sees your password, and you can disconnect any time in Settings."}
                 </li>
-                <li>{"You don't need to connect anything to start — Search and Computer work on their own."}</li>
+                <li>{"You don't need to connect anything to start — Chat and Code work on their own."}</li>
               </ul>
             </details>
             </section>
@@ -242,13 +242,13 @@ export function WelcomePage(handle: Handle<WelcomePageProps>) {
               data-tour-step="finish"
               data-tour-final=""
               data-tour-title="You're ready"
-              data-tour-text="Open the Console and describe what you want done — Search answers and starts work, and Computer (the switch under the message box) runs tasks on a sandboxed machine, metered in AI credits."
+              data-tour-text="Open the Console and describe what you want done — Chat answers and starts work, and Code (the switch under the message box) runs tasks on a sandboxed machine, metered in AI credits."
             >
               <span class="ob-done" aria-hidden="true">{"✓"}</span>
               <p class="ob-lead">{"Try this first"}</p>
               <p class="ob-sample">{"List the channels in my server"}</p>
               <p>{"It only reads, so nothing in your server changes."}</p>
-              <p class="ob-sample">{"Or switch to Computer and ask it to write a small script."}</p>
+              <p class="ob-sample">{"Or switch to Code and ask it to write a small script."}</p>
               <input type="hidden" name="done" value="1" />
               <button class="btn btn-primary" type="submit" name="action" value="finish">
                 {p.onboarded ? "Back to the Console" : "Open the Console"}

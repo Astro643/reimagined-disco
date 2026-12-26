@@ -28,8 +28,8 @@ export function AboutPage() {
           the steps shown as they happen.
         </p>
         <p>
-          Controller is that. <strong>Computer</strong> is the heart of it: a sandboxed machine you give tasks to,
-          metered in AI credits so you always see what a task costs. Search covers questions and quick actions,
+          Controller is that. <strong>Code</strong> is the heart of it: a sandboxed machine you give tasks to,
+          metered in AI credits so you always see what a task costs. Chat covers questions and quick actions,
           Automations run work on a schedule, and connected apps — including Discord, for the servers you link — are
           tools the agent can use along the way.
         </p>
@@ -63,7 +63,7 @@ export function AboutPage() {
 
         <h2>What’s next</h2>
         <p>
-          Controller is live, including Computer, Automations, Artifacts, connected apps, research tools and scheduled
+          Controller is live, including Code, Automations, Artifacts, connected apps, research tools and scheduled
           runs. The ongoing focus is reliability: making the agent safer, clearer and more predictable as it works.
         </p>
       </div>
