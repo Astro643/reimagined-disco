@@ -16,7 +16,6 @@ import { knowledgeFacts } from "../lib/knowledge.ts"
 import { modalGenerateJson, modalLlmEnabled } from "../lib/modal-llm.ts"
 import { fetchGuildEntities } from "../lib/fastlane.ts"
 import {
-  consumeLinkCode,
   countPendingUploads,
   countSchedulesFor,
   createRun,
@@ -85,7 +84,8 @@ import {
 import type { SystemStatus } from "../lib/frames.ts"
 
 import { searchText, readSearchCursor } from "../lib/workspace-search.ts"
-import { searchWorkspace, ownedSchedule, recentScheduleAttempts } from "../lib/workspace-store.ts"
+import { searchWorkspace, ownedSchedule, recentScheduleAttempts, listAccountArtifacts } from "../lib/workspace-store.ts"
+import { artifactQuery, readArtifactCursor } from "../lib/artifacts.ts"
 import { queueScheduleRun } from "../lib/scheduler.ts"
 
 const MAX_PROMPT = 5000
@@ -534,6 +534,25 @@ export async function workspaceSearch(context: { request: Request }) {
   } catch (error) {
     console.error("workspace search failed:", error)
     return consoleSnapshot(actor, { detail: "Could not search your workspace. Try again." }, { status: 503 })
+  }
+}
+
+export async function artifactsList(context: { request: Request }) {
+  const actor = await actorOrDeny(context.request)
+  if (actor instanceof Response) return actor
+  if (actor === "agent") return Response.json({ detail: "Sign in to browse your artifacts." }, { status: 403, headers: { "cache-control": "no-store" } })
+  if (workspaceSearchLimiter.count(actor.id) >= 90) return consoleSnapshot(actor, { detail: "Artifacts are busy. Try again shortly." }, { status: 429 })
+  workspaceSearchLimiter.hit(actor.id)
+  const url = new URL(context.request.url)
+  const query = artifactQuery(url.searchParams.get("q") ?? "")
+  const oldest = url.searchParams.get("order") === "oldest"
+  let cursor
+  try { cursor = readArtifactCursor(url.searchParams.get("cursor"), query, oldest) }
+  catch { return consoleSnapshot(actor, { detail: "Invalid artifact cursor." }, { status: 400 }) }
+  try { return consoleSnapshot(actor, await listAccountArtifacts(actor.id, query, oldest, cursor)) }
+  catch (error) {
+    console.error("artifact listing failed:", error)
+    return consoleSnapshot(actor, { detail: "Could not load your artifacts. Try again." }, { status: 503 })
   }
 }
 
@@ -1208,12 +1227,11 @@ export async function linkServerWithCode(userId: string, rawCode: unknown): Prom
     // missing bot doesn't cost the person their code.
     const guild = await fetchBotGuild(pending.guild_id)
     if (!guild.ok) return { ok: false, status: 409, detail: guild.detail }
-    const used = await consumeLinkCode(code)
-    if (!used) return invalid()
-    await saveDiscordConnection(userId, used.guild_id, guild.name, used.discord_user_id)
+    const linked = await saveDiscordConnection(userId, pending.guild_id, guild.name, pending.discord_user_id, code)
+    if (!linked) return invalid()
     linkFails.reset(userId)
     void announceLink(guild.systemChannelId)
-    return { ok: true, guildId: used.guild_id, guildName: guild.name }
+    return { ok: true, guildId: pending.guild_id, guildName: guild.name }
   } catch (error) {
     console.error("discord link failed:", error)
     return { ok: false, status: 503, detail: "Could not link that server right now." }

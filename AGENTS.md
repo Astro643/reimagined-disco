@@ -197,8 +197,7 @@ not query the database because Prisma Postgres bills per query).
     **Computer** (conversational sandboxed compute tasks — code, files, web search; browser/research/subagents off).
     The open conversation is saved server-side for signed-in people (`chat_sessions`, `/api/controller/chats`,
     30-day purge) and mirrored in `localStorage` (`console_chat_v1` + `console_chat_id_v1`/`console_chat_owner_v1`).
-  - Views besides home: **Automations** (scheduled runs, `/api/controller/schedules`), **Artifacts** (files runs created
-    plus attached uploads; search/filter/sort), **Connectors** (`pluginsView`, backed by `/api/controller/connectors`,
+  - Views besides home: **Automations** (scheduled runs, `/api/controller/schedules`), **Artifacts** (account-wide generated files via `/api/controller/artifacts`; owner/parent-checked metadata, literal filename search, bidirectional keyset pages; no persisted gallery cache; uploads excluded), **Connectors** (`pluginsView`, backed by `/api/controller/connectors`,
     popular ones first, request-a-connector when the plan allows). The sidebar also lists **Sessions** — saved
     conversations (`kind: "chat"`, opened via `openChatSession`) and runs (`/api/controller/sessions`,
     rename/delete; deleting a chat also deletes the runs its messages reference).
@@ -329,3 +328,9 @@ not query the database because Prisma Postgres bills per query).
   sees them; approval cards show real names via `nameMap`/`fetchMemberName`.
 - Fast lane keeps the person's capitalization for message text and names (`original()` in `fastlane.ts`), and quoted
   text is masked before looking for "and"/"then"/commas (`maskQuotes`).
+
+## Account-wide artifacts and privacy cleanup
+- `/api/controller/artifacts` is signed-in only and carries the Console scope; never persist its gallery or preview. Keep output parent ownership checks, literal filename matching and microsecond cursor precision.
+- Account deletion sets `user.data_deletion_pending` before cancellation/external cleanup. Account-owned writes take an account-row lock and reject that flag or a missing account. Keep account -> schedule/attempt -> run lock order. Only the owning deletion token can release the flag or finalize deletion. An interrupted attempt can be retried after 15 minutes; token checks stop superseded attempts before cleanup.
+- Delete personal blueprint definitions, owned runs and their nodes with the account, never shared definitions or another owner’s runs. History clearing preserves definitions and schedules. Terminal blueprint runs follow the same 30-day retention as agent runs. Exports include bounded personal definitions, blueprint runs and their node results.
+- Missing/cancelled run rows stop further dispatch. Check cancellation before every blueprint retry/foreach iteration and agent dispatch/retry. Already-dispatched external actions cannot be undone.

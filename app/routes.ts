@@ -12,6 +12,7 @@ export const routes = route({
   consoleChat: "/api/controller/chat",
   credits: get("/api/controller/credits"),
   workspaceSearch: get("/api/controller/workspace/search"),
+  artifactsList: get("/api/controller/artifacts"),
   sessionsList: get("/api/controller/sessions"),
   sessionsRename: post("/api/controller/sessions/rename"),
   sessionsDelete: post("/api/controller/sessions/delete"),

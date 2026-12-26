@@ -73,6 +73,7 @@ async function runNode(
   let combined = ""
 
   for (const it of iterations) {
+    if (await isCancelRequested(runId)) return { ok: false, output: "cancelled by user", attempts: last.attempts }
     const inner: SlotScope = { ...scope, item: it.item, index: it.index }
     const args = resolveArgs(node.args ?? {}, inner)
     const call: AgentToolCall = {
@@ -92,6 +93,7 @@ async function runNode(
     }
     let result = { ok: false, output: "" }
     for (let attempt = 1; attempt <= attempts; attempt++) {
+      if (await isCancelRequested(runId)) return { ok: false, output: "cancelled by user", attempts: last.attempts }
       last.attempts = attempt
       result = await executeAgentTool(call, ctx)
       if (result.ok) break

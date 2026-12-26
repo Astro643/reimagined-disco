@@ -1,7 +1,8 @@
-import { pool, type ScheduleRow } from "./db.ts"
+import { pool, lockAccountForWrite, type ScheduleRow } from "./db.ts"
 import { SEARCH_PAGE_SIZE, nextSearchCursor, type WorkspaceSearchCursor, type WorkspaceSearchResult, type ScheduleAttempt } from "./workspace-search.ts"
 
 import { WORKSPACE_SEARCH_SQL } from "./workspace-search-query.ts"
+import { ARTIFACT_PAGE_SIZE, artifactListSql, type AccountArtifact, type ArtifactCursor } from "./artifacts.ts"
 
 export async function searchWorkspace(userId: string, query: string, cursor: WorkspaceSearchCursor | null) {
   const { rows } = await pool.query(WORKSPACE_SEARCH_SQL, [userId, query, cursor?.at ?? null, cursor?.entryType ?? "chat", cursor?.id ?? "", SEARCH_PAGE_SIZE + 1])
@@ -34,6 +35,7 @@ export async function claimScheduledAttempt(row: ScheduleRow, next: Date) {
   const client = await pool.connect()
   try {
     await client.query("BEGIN")
+    await lockAccountForWrite(client, row.user_id)
     const claimed = await client.query("UPDATE schedules SET next_run_at=$3,last_run_at=now() WHERE id=$1 AND user_id=$2 AND enabled AND next_run_at=$4 RETURNING id",[row.id,row.user_id,next,row.next_run_at])
     if (!claimed.rows.length) { await client.query("ROLLBACK"); return null }
     const id = crypto.randomUUID()
@@ -49,6 +51,7 @@ export async function withScheduledRun<T>(attemptId: string, userId: string, run
   const client = await pool.connect()
   try {
     await client.query("BEGIN")
+    await lockAccountForWrite(client, userId)
     const locked = await client.query(`SELECT a.id FROM schedule_attempts a JOIN schedules s ON s.id=a.schedule_id AND s.user_id=a.user_id WHERE a.id=$1 AND a.user_id=$2 AND a.status='planning' AND s.enabled FOR UPDATE OF s,a`,[attemptId,userId])
     if (!locked.rows.length) throw new Error("Automation was removed before dispatch.")
     const result = await create(client)
@@ -83,4 +86,11 @@ export async function recentScheduleAttempts(userId: string): Promise<Record<str
   const result: Record<string,ScheduleAttempt[]> = {}
   for (const row of rows) (result[row.schedule_id] ??= []).push({id:row.id,status:row.status,detail:row.detail,runId:row.run_id,runKind:row.run_kind,trigger:row.trigger_source,createdAt:new Date(row.created_at).toISOString()})
   return result
+}
+
+export async function listAccountArtifacts(userId: string, query: string, oldest: boolean, cursor: ArtifactCursor | null) {
+  const { rows } = await pool.query(artifactListSql(oldest), [userId, query, cursor?.at ?? null, cursor?.id ?? "", ARTIFACT_PAGE_SIZE + 1])
+  const artifacts: AccountArtifact[] = rows.slice(0, ARTIFACT_PAGE_SIZE).map(row => ({ id: String(row.id), runId: String(row.run_id), name: String(row.name), size: Number(row.size), ts: new Date(row.created_at).getTime(), at: String(row.cursor_at) }))
+  const last = artifacts[artifacts.length - 1]
+  return { artifacts, nextCursor: rows.length > ARTIFACT_PAGE_SIZE && last ? JSON.stringify({ at: last.at, id: last.id, query, oldest }) : null }
 }
