@@ -342,6 +342,12 @@ export default createController(routes, {
     async chatGet(context) {
       return serverActions.chatGet(context)
     },
+    async prefsGet(context) {
+      return serverActions.prefsGet(context)
+    },
+    async prefsSave(context) {
+      return serverActions.prefsSave(context)
+    },
     async chatSave(context) {
       return serverActions.chatSave(context)
     },

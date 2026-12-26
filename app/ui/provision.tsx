@@ -10,7 +10,7 @@ const STEP_ORDER = ["workspace", "model", "ready"] as const
 
 // Facts about Controller that aren't obvious from the UI — one rotates through the 50–94% stage.
 const FACTS = [
-  "Your session list, schedules and connections are being loaded into a short-lived cache on this tab.",
+  "Your sessions, automations, artifacts and connections are being loaded into a short-lived cache on this tab.",
   "Cached lists appear first on your next page, then refresh in the background.",
   "The cache is scoped to your account and login session, and is cleared on sign-out.",
   "Credit balances and live run status still come from the server.",
@@ -43,7 +43,7 @@ const LATER_STAGES: Stage[] = [
   {
     at: 50,
     title: "Hang on tight",
-    text: "Loading your sessions, schedules and connections for quicker navigation.",
+    text: "Loading your sessions, automations, artifacts and connections for quicker navigation.",
     hint: "",
   },
   {

@@ -67,3 +67,46 @@ html{scroll-padding-top:92px}
   .closer{padding:72px 20px}
   .stage-foot{padding:32px 20px 48px}
 }
+
+/* ---------- Console secondary pages: same voice as the home screen ---------- */
+.cx .cx-page{width:min(860px,100% - 64px);padding:9vh 0 72px}
+.cx .cx-page-h{font-size:clamp(32px,3.4vw,44px);font-weight:400;line-height:1.1;letter-spacing:-.035em}
+.cx .cx-page-sub{margin-top:10px;font-size:16px;line-height:1.5;color:#737373}
+.cx .cx-page .cx-field{height:52px;margin-top:28px;padding:0 18px;gap:12px;background:#fff;border:1px solid #e4e4e4;border-radius:16px;box-shadow:0 2px 12px rgba(0,0,0,.04)}
+.cx .cx-page .cx-field:focus-within{border-color:#191919}
+.cx .cx-page .cx-field input{font-size:15px}
+.cx .cx-page :is(.cx-btn-dark,.cx-btn-line){min-height:36px;padding:8px 16px;font-weight:500}
+.cx .cx-page :is(button,a,input):focus-visible{outline:2px solid #191919;outline-offset:2px}
+.cx .cx-page .cx-field input:focus-visible{outline:0}
+.cx .cx-page .cx-side-note{font-size:13px}
+
+.cx .cx-workspace-results,.cx .cx-automations-minimal .cx-auto-list{margin:28px 0 20px;border-top:1px solid var(--line)}
+.cx .cx-workspace-results:empty,.cx .cx-automations-minimal .cx-auto-list:empty{display:none}
+.cx .cx-workspace-result{padding:18px 12px;gap:5px;border-bottom-color:var(--line)}
+.cx .cx-workspace-result b{font-size:16px}
+.cx .cx-workspace-result span{font-size:14px;line-height:1.5}
+.cx .cx-automation-item{padding:14px 12px;border-bottom-color:var(--line)}
+.cx .cx-automation-item .cx-auto-row{padding:4px 0}
+.cx .cx-automation-item .cx-auto-row p{font-size:16px;line-height:1.45}
+.cx .cx-automation-item .cx-auto-row small{margin-top:5px;font-size:12.5px}
+.cx .cx-automation-create{margin:28px 0 0;padding:18px;background:#fff;border-color:var(--line)}
+.cx .cx-automation-toolbar{row-gap:14px}
+
+.cx .cx-page .cx-empty{margin:0;padding:56px 24px;text-align:center;border-bottom:1px solid var(--line)}
+.cx .cx-page .cx-empty b{display:block;font-size:18px;font-weight:500;color:var(--cx-ink)}
+.cx .cx-page .cx-empty p{max-width:400px;margin:6px auto 0;font-size:14px;color:#737373}
+
+@media (max-width:640px){
+  .cx .cx-page{width:calc(100% - 32px);padding:28px 0 48px}
+  .cx .cx-page .cx-empty{padding:36px 8px}
+}
+
+/* ---------- Settings, plan, docs, legal, announcements and sign-in ---------- */
+.wl-card{background:#fff;border:1px solid var(--line);border-radius:18px;box-shadow:0 2px 12px rgba(0,0,0,.03)}
+.wl-app{border-radius:14px}
+.content .prose{line-height:1.7}
+.content .prose h3{margin-top:32px;font-size:20px;font-weight:500;letter-spacing:-.02em}
+.content .updated{color:var(--grey);font-size:14px}
+.auth-card input:focus{border-color:#191919}
+:is(.content,.auth-card,.wl-card,.topnav) :is(a,button,input,select,summary):focus-visible{outline:2px solid #191919;outline-offset:2px}
+@media (max-width:860px){.content .page h1{font-size:40px}}

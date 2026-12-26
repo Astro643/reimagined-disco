@@ -4,6 +4,7 @@ export const CONSOLE_CACHE_PATHS = [
   "/api/controller/schedules",
   "/api/controller/connectors",
   "/api/controller/discord",
+  "/api/controller/artifacts?q=&order=newest",
 ] as const
 const PREFIX = "controller_console_cache_v1:"
 export const CONSOLE_CACHE_TTL_MS = 120_000
@@ -28,6 +29,7 @@ export function validConsoleSnapshot(path: string, data: unknown): boolean {
   if (path === CONSOLE_CACHE_PATHS[1]) return Array.isArray(data.schedules) && data.schedules.length <= 100 && data.schedules.every((item) => object(item) && strings(item, ["id", "prompt", "kind", "run_at", "tz", "next_run_at"]) && (item.weekday === null || finite(item.weekday)))
   if (path === CONSOLE_CACHE_PATHS[2]) return typeof data.enabled === "boolean" && Array.isArray(data.items) && data.items.length <= 2000 && data.items.every((item) => object(item) && strings(item, ["slug", "name"]) && ["connected", "common", "noAuth", "available"].every((key) => typeof item[key] === "boolean"))
   if (path === CONSOLE_CACHE_PATHS[3]) return typeof data.connected === "boolean" && (data.configured === undefined || typeof data.configured === "boolean") && (data.guild == null || (object(data.guild) && strings(data.guild, ["id", "name"])))
+  if (path === CONSOLE_CACHE_PATHS[4]) return (data.nextCursor === null || typeof data.nextCursor === "string") && Array.isArray(data.artifacts) && data.artifacts.length <= 100 && data.artifacts.every((item) => object(item) && strings(item, ["id", "name", "runId"]) && finite(item.size) && finite(item.ts))
   return false
 }
 

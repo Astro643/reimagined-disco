@@ -2,7 +2,7 @@ import { clientEntry, navigate, on, ref } from "remix/component"
 import type { Handle } from "remix/component"
 
 import { api, reason, store, installConsoleCacheGuards, CONSOLE_CACHE_RESET } from "./client.ts"
-import { consoleCache, consoleCacheScope } from "./console/cache.ts"
+import { CONSOLE_CACHE_PATHS, consoleCache, consoleCacheScope } from "./console/cache.ts"
 import { chatReply } from "../lib/replies.ts"
 import { uploadLimitBytes } from "../lib/upload-limits.ts"
 import { CONSOLE_PATH } from "./paths.ts"
@@ -325,6 +325,37 @@ export const Console = clientEntry(import.meta.url, function Console(handle: Han
     syncChat()
   }
 
+  // Keeps cached lists current with changes made elsewhere (other devices, scheduled runs).
+  let pollTick = 0
+  const pollLists = async () => {
+    if (!isOpen || isGuest || !userId || document.visibilityState !== "visible") return
+    void loadRunSessions(true)
+    void loadSchedules()
+    // Connectors and Discord call outside services, so they refresh less often.
+    if (++pollTick % 4 === 0) { void loadConnectors(true); void loadDiscord() }
+    if (view !== "artifacts" || artifactsLoading || artifactsError || artSearch.trim() || !artNewest || accountArtifacts.length > 30) return
+    const request = artifactsRequest
+    const r = await api<{ artifacts: AccountArtifact[]; nextCursor: string | null }>(CONSOLE_CACHE_PATHS[4]).catch(() => undefined)
+    if (r?.ok && request === artifactsRequest) { accountArtifacts = r.data.artifacts; artifactsCursor = r.data.nextCursor; refresh() }
+  }
+
+  // Account settings live in the database; localStorage is only a first-paint copy.
+  const savePrefs = (prefs: Record<string, string>) => {
+    if (isGuest || !userId) return
+    void fetch("/api/controller/preferences", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(prefs) }).catch(() => {})
+  }
+  const loadPrefs = async () => {
+    if (isGuest || !userId) return
+    const r = await api<{ prefs?: { mode?: Mode; side?: string; hint?: string } }>("/api/controller/preferences").catch(() => undefined)
+    if (!r?.ok || !r.data.prefs) return
+    const { mode: savedMode, side, hint } = r.data.prefs
+    if (savedMode) mode = savedMode
+    else savePrefs({ mode })
+    if (side) sideCollapsed = side === "collapsed"
+    if (hint) computerHint = false
+    refresh()
+  }
+
   const loadConnectors = async (force = false) => {
     if (connectorsLoading || (!force && connectors.state === "ready")) return
     connectorsLoading = true
@@ -539,7 +570,10 @@ export const Console = clientEntry(import.meta.url, function Console(handle: Han
     const request = ++artifactsRequest
     const identity = consoleCache.ticket()
     artifactsLoading = true; artifactsError = ""; artifactsRetryMore = more
-    if (!more) { accountArtifacts = []; artifactsCursor = null }
+    if (!more) {
+      const cached = !artSearch.trim() && artNewest ? consoleCache.read<{ artifacts: AccountArtifact[]; nextCursor: string | null }>(CONSOLE_CACHE_PATHS[4]) : undefined
+      accountArtifacts = cached?.artifacts ?? []; artifactsCursor = cached?.nextCursor ?? null
+    }
     refresh()
     try {
       const params = new URLSearchParams({ q: artSearch.trim(), order: artNewest ? "newest" : "oldest" })
@@ -706,6 +740,7 @@ export const Console = clientEntry(import.meta.url, function Console(handle: Han
     void restoreChat()
     void loadConnectors(true)
     void loadCredits()
+    void loadPrefs()
     setTimeout(focusInput, 30)
   }
 
@@ -1314,6 +1349,8 @@ export const Console = clientEntry(import.meta.url, function Console(handle: Han
       for (const key of LEGACY_KEYS) localStorage.removeItem(key)
     } catch {}
     loaded = true
+    const pollTimer = setInterval(() => void pollLists(), 30_000)
+    handle.signal.addEventListener("abort", () => clearInterval(pollTimer), { once: true })
     refresh()
 
     // Everything opens in the Console: the home page shows it straight away.
@@ -1531,6 +1568,7 @@ export const Console = clientEntry(import.meta.url, function Console(handle: Han
       try {
         localStorage.setItem(SIDE_KEY, sideCollapsed ? "collapsed" : "open")
       } catch {}
+      savePrefs({ side: sideCollapsed ? "collapsed" : "open" })
     }
     refresh()
   }
@@ -1560,10 +1598,12 @@ export const Console = clientEntry(import.meta.url, function Console(handle: Han
       try {
         localStorage.setItem(MODE_HINT_KEY, "1")
       } catch {}
+      savePrefs({ hint: "seen" })
     }
     try {
       localStorage.setItem(MODE_KEY, next)
     } catch {}
+    savePrefs({ mode: next })
     refresh()
     handle.queueTask(() => {
       if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return
@@ -1917,7 +1957,7 @@ export const Console = clientEntry(import.meta.url, function Console(handle: Han
         {ic(ICON.search)}
         <input type="search" aria-label="Search sessions and artifacts" placeholder="Search sessions and artifacts" maxLength={200} value={workspaceQuery} mix={on("input", (event) => updateWorkspaceQuery(event.currentTarget.value))} />
       </div>
-      <p class="cx-side-note">Searches saved titles, messages, run results, filenames and file contents. Newest matches appear first.</p>
+      <p class="cx-side-note">Searches titles, messages, run results, filenames and file contents. Newest first.</p>
       {workspaceSearchError ? <p role="alert">{workspaceSearchError} <button class="cx-btn-line" type="button" mix={on("click", () => void searchWorkspace(workspaceSearchRetryMore))}>Retry</button></p> : null}
       <div class="cx-workspace-results" aria-live="polite" aria-busy={workspaceSearchLoading ? "true" : "false"}>
         {workspaceResults.map((result) => (
@@ -1930,7 +1970,10 @@ export const Console = clientEntry(import.meta.url, function Console(handle: Han
             <span>{result.snippet}</span>
           </button>
         ))}
-        {workspaceSearchLoading ? <p role="status">Searching…</p> : !workspaceResults.length && !workspaceSearchError ? <p class="cx-side-note">{workspaceQuery.trim() ? "No matching sessions or artifacts." : "Your saved sessions and generated files will appear here."}</p> : null}
+        {workspaceSearchLoading ? <p role="status">Searching…</p> : !workspaceResults.length && !workspaceSearchError ? <div class="cx-empty">
+          <b>{workspaceQuery.trim() ? "No matches" : "Nothing saved yet"}</b>
+          <p>{workspaceQuery.trim() ? "Try a shorter phrase or a filename." : "Your saved sessions and generated files will appear here."}</p>
+        </div> : null}
       </div>
       {workspaceCursor ? <button class="cx-btn-line" type="button" disabled={workspaceSearchLoading} mix={on("click", () => void searchWorkspace(true))}>Load more</button> : null}
     </div>
@@ -1956,7 +1999,10 @@ export const Console = clientEntry(import.meta.url, function Console(handle: Han
       </section> : null}
       {schedulesError ? <p role="alert">{schedulesError}</p> : null}
       {schedulesLoading && !schedules.length ? <p role="status">Loading automations…</p> : null}
-      {!schedulesLoading && !schedules.length && !schedulesError ? <p class="cx-side-note">No automations yet. Create one to run a task on a schedule.</p> : null}
+      {!schedulesLoading && !schedules.length && !schedulesError ? <div class="cx-empty">
+        <b>No automations yet</b>
+        <p>Choose New automation, then describe a task and when to run it, like “every day at 9am: summarize project updates”.</p>
+      </div> : null}
       <div class="cx-auto-list" aria-label="Your automations">
         {schedules.map((schedule) => {
           const latest = schedule.recent?.[0]
@@ -2158,8 +2204,21 @@ export const Console = clientEntry(import.meta.url, function Console(handle: Han
         ) : (
           <>
             {connectors.state === "loading" && !connectors.items.length ? <p class="cp-empty">Loading connectors…</p> : null}
-            {connectors.state === "error" ? <p class="cp-empty">Could not load connectors. Try again in a moment.</p> : null}
-            {connectors.state === "ready" && !connectors.enabled ? <p class="cp-empty">Connectors are not available right now.</p> : null}
+            {connectors.state === "error" ? (
+              <div class="cx-empty-big">
+                {ic(ICON.sparkle)}
+                <h3>Could not load connectors</h3>
+                <p>Check your connection, then try again.</p>
+                <button class="cx-btn-dark" type="button" mix={on("click", () => void loadConnectors(true))}>Try again</button>
+              </div>
+            ) : null}
+            {connectors.state === "ready" && !connectors.enabled ? (
+              <div class="cx-empty-big">
+                {ic(ICON.sparkle)}
+                <h3>Connectors are not available yet</h3>
+                <p>Connected apps are switched off right now. Web search, code and file uploads still work.</p>
+              </div>
+            ) : null}
             {common.length ? (
               <>
                 <h2 class="cx-cat">Popular</h2>
@@ -2389,13 +2448,10 @@ export const Console = clientEntry(import.meta.url, function Console(handle: Han
         <div class="cx-scrim" mix={on("click", () => { sideOpenMobile = false; refresh() })} />
 
         <div class="cx-main">
-          <header class={view === "automations" ? "cx-top bar" : "cx-top"}>
+          <header class="cx-top">
             <button class="cx-ib cx-topside" type="button" aria-label="Open sidebar" mix={on("click", toggleSide)}>
               {ic(ICON.sidebar)}
             </button>
-            {view === "automations" ? (
-              <span class="cx-top-title">Automations</span>
-            ) : null}
             <span class="cx-top-spacer" />
             {isGuest ? (
               <>

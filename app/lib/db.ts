@@ -35,6 +35,7 @@ export async function select<T = Record<string, unknown>>(statement: SqlStatemen
 const asJson = (value: unknown) => value as never
 
 const DDL = [
+  `CREATE TABLE IF NOT EXISTS user_prefs (user_id text PRIMARY KEY, prefs jsonb NOT NULL)`,
   `    CREATE TABLE IF NOT EXISTS runs (
       id text PRIMARY KEY,
       user_id text NOT NULL,
@@ -304,6 +305,17 @@ const DDL = [
   )`,
   `CREATE INDEX IF NOT EXISTS schedule_attempts_recent ON schedule_attempts (user_id,schedule_id,created_at DESC)`,
 ]
+
+export async function getUserPrefs(userId: string): Promise<Record<string, unknown>> {
+  const rows = await select<{ prefs: Record<string, unknown> }>(sql`SELECT prefs FROM user_prefs WHERE user_id = ${userId}`)
+  return rows[0]?.prefs ?? {}
+}
+
+// Merges, so saving one setting never drops another. The SELECT guard stops writes for deleted accounts.
+export async function saveUserPrefs(userId: string, prefs: Record<string, string>) {
+  await db.exec(sql`INSERT INTO user_prefs (user_id, prefs) SELECT id, ${JSON.stringify(prefs)}::jsonb FROM "user" WHERE id = ${userId}
+    ON CONFLICT (user_id) DO UPDATE SET prefs = user_prefs.prefs || excluded.prefs`)
+}
 
 export async function initDb() {
   for (const statement of DDL) await db.exec(statement)
@@ -834,6 +846,7 @@ export async function deleteFinishedRunsFor(userId: string): Promise<number> {
 }
 
 export interface PersonalExport {
+  preferences: Record<string, unknown>
   account: Record<string, unknown> | null
   discord: Record<string, unknown> | null
   scheduleAttempts: Record<string, unknown>[]
@@ -890,7 +903,9 @@ export async function exportPersonalData(userId: string): Promise<PersonalExport
     SELECT n.run_id,n.node_id,n.status,n.attempts,n.output,n.error,n.started_at,n.finished_at
     FROM dag_run_nodes n JOIN recent r ON r.id=n.run_id
     ORDER BY n.run_id,n.node_id LIMIT 10000`)
-  return { account: account[0] ?? null, discord: discord[0] ?? null, scheduleAttempts, schedules, conversations, runs: runRows, credits, uploads, outputs, blueprints, blueprintRuns, blueprintNodes }
+  const preferences = await getUserPrefs(userId)
+  return { 
+    preferences, account: account[0] ?? null, discord: discord[0] ?? null, scheduleAttempts, schedules, conversations, runs: runRows, credits, uploads, outputs, blueprints, blueprintRuns, blueprintNodes }
 }
 
 // A durable write fence is set before enumerating/cancelling work or calling external services.
@@ -922,6 +937,7 @@ export async function deleteAccountData(userId: string, email: string, deletionT
     if (deletionToken && owner.rows?.[0]?.data_deletion_token !== deletionToken) throw new Error("This deletion attempt was superseded. Retry from Settings.")
     // Stop scheduled dispatch before purging its runs (launch holds the same account lock first).
     await tx.exec(sql`DELETE FROM schedules WHERE user_id = ${userId}`)
+    await tx.exec(sql`DELETE FROM user_prefs WHERE user_id = ${userId}`)
     // goal_kv box keys must go while the run ids still exist to match against.
     await tx.exec(sql`
       DELETE FROM goal_kv

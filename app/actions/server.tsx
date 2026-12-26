@@ -48,8 +48,7 @@ import {
   saveRunState,
   saveUpload,
   setRunStatus,
-  type RunRow,
-} from "../lib/db.ts"
+  type RunRow, getUserPrefs, saveUserPrefs } from "../lib/db.ts"
 import { MAX_RUN_OUTPUT_BYTES, RunOutputInputError, parseRunOutput } from "../lib/run-output.ts"
 import { nextRunAt, parseSchedule } from "../lib/schedules.ts"
 import { BRIDGE_MAX_CALLS, BRIDGE_TOOLS, bridgeEntry, bridgeTokenOk } from "../lib/run-bridge.ts"
@@ -1602,4 +1601,24 @@ export async function dagRunCancel(context: { request: Request; params: { id: st
   const ok = await dagStore.requestCancel(context.params.id, userIdOf(actor))
   if (!ok) return Response.json({ detail: "Run not found or already finished." }, { status: 404 })
   return Response.json({ ok: true })
+}
+
+const PREF_VALUES: Record<string, string[]> = { mode: ["computer", "search"], side: ["open", "collapsed"], hint: ["seen"] }
+
+export async function prefsGet(context: { request: Request }) {
+  const actor = await actorOrDeny(context.request)
+  if (actor instanceof Response) return actor
+  return consoleSnapshot(actor, { prefs: actor === "agent" ? {} : await getUserPrefs(actor.id) })
+}
+
+export async function prefsSave(context: { request: Request }) {
+  const actor = await actorOrDeny(context.request)
+  if (actor instanceof Response) return actor
+  if (actor === "agent") return Response.json({ detail: "Sign in to save settings." }, { status: 403 })
+  let body: Record<string, unknown> = {}
+  try { body = JSON.parse((await readLimitedText(context.request, 1024)) || "{}") ?? {} } catch {}
+  const prefs: Record<string, string> = {}
+  for (const [key, allowed] of Object.entries(PREF_VALUES)) if (allowed.includes(body[key] as string)) prefs[key] = body[key] as string
+  if (Object.keys(prefs).length) await saveUserPrefs(actor.id, prefs)
+  return consoleSnapshot(actor, { ok: true })
 }
