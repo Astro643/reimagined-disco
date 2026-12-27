@@ -1598,19 +1598,6 @@ export const Console = clientEntry(import.meta.url, function Console(handle: Han
             {!matches.length && connectors.state === "ready" ? (
               <>
                 <p class={inDrawer ? "cp-drawer-empty" : "cp-conn-empty"}>{query ? "No matching connectors." : "No connectors available."}</p>
-                {connectors.canRequest && query.length <= 80 ? (
-                  <button
-                    class="cp-conn-btn"
-                    type="button"
-                    disabled={Boolean(connectorRequestPending) || requestedConnectors.has(query)}
-                    mix={on("click", () => void requestConnector(drawerSearch))}
-                  >
-                    {requestedConnectors.has(query) ? "Requested" : connectorRequestPending === query ? "Sending…" : `Request “${drawerSearch.trim()}”`}
-                  </button>
-                ) : null}
-                {connectors.canRequest && query.length > 80 ? (
-                  <p class={inDrawer ? "cp-drawer-empty" : "cp-conn-empty"}>Connector names must be 80 characters or fewer.</p>
-                ) : null}
               </>
             ) : null}
             {connectorRequestMessage ? (
@@ -2475,11 +2462,6 @@ export const Console = clientEntry(import.meta.url, function Console(handle: Han
                 {ic(ICON.plug)}
                 <h3>{pluginScope === "installed" ? "Nothing connected yet" : "No matching connectors"}</h3>
                 <p>{pluginScope === "installed" ? "Connect an app from Discover and it will show up here." : "Try a different search."}</p>
-                {connectors.canRequest && pluginScope === "discover" && query && query.length <= 80 ? (
-                  <button class="cx-btn-dark" type="button" disabled={Boolean(connectorRequestPending) || requestedConnectors.has(query)} mix={on("click", () => void requestConnector(pluginSearch))}>
-                    {requestedConnectors.has(query) ? "Requested" : `Request “${pluginSearch.trim()}”`}
-                  </button>
-                ) : null}
               </div>
             ) : null}
             {connectorRequestMessage ? (
