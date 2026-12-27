@@ -10,9 +10,9 @@ const STEP_ORDER = ["workspace", "model", "ready"] as const
 
 // Facts about Controller that aren't obvious from the UI — one rotates through the 50–94% stage.
 const FACTS = [
-  "Choose Accept all to keep page data on this device, so pages open faster next time.",
-  "Saved page data is kept for up to 24 hours and cleared when you sign out.",
-  "Skills stay equipped until you remove them.",
+  "Recent session summaries, automations and connections are cached briefly on this device. Artifact galleries stay in memory.",
+  "Cached lists appear first on your next page, then refresh in the background.",
+  "The cache is scoped to your account and login session, and is cleared on sign-out.",
   "Credit balances and live run status still come from the server.",
   "Steps that already ran are not undone when you stop a run.",
 ]
@@ -29,13 +29,13 @@ interface Stage {
 const OPENING = {
   setup: {
     title: "Getting your workspace ready",
-    text: "Setting things up for this device.",
+    text: "Setting things up — this only happens once.",
     count: "Setting up",
   },
   recover: {
     title: "Welcome back",
-    text: "Getting this device ready.",
-    count: "Setting up",
+    text: "Loading your workspace data to get this device ready.",
+    count: "Recovering",
   },
 } as const
 
@@ -43,7 +43,7 @@ const LATER_STAGES: Stage[] = [
   {
     at: 50,
     title: "Hang on tight",
-    text: "Checking your sessions, automations, files and connections.",
+    text: "Loading your sessions, automations, artifacts and connections for quicker navigation.",
     hint: "",
   },
   {
@@ -165,7 +165,7 @@ export const Provision = clientEntry(import.meta.url, function Provision(handle:
             <div class="ob-bar"><i data-pv="bar" style={{ width: `${Math.min(100, Math.round(progress))}%` }} /></div>
             <ol class="ob-steps">
               {STEP_ORDER.map((id) => (
-                <li key={id} data-pv-step={id} data-state={stepState(id, index)}>{id === "workspace" ? "Workspace" : id === "model" ? "Data" : "Ready"}</li>
+                <li key={id} data-pv-step={id} data-state={stepState(id, index)}>{id === "workspace" ? "Workspace" : id === "model" ? "Agent" : "Ready"}</li>
               ))}
             </ol>
             <h2 class="ob-title" data-pv="title" tabindex={-1}>

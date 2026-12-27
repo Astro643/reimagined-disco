@@ -18,7 +18,6 @@ import {
   type DiscordStatus, type Mode, type OpItem, type Popup, type PreviewData,
   type RunSession, type ScheduleItem, type View,
 } from "./console/shared.ts"
-import { startOnboarding } from "./console/onboarding.ts"
 import { SKILLS } from "./console/skills.ts"
 import { ICON, ic } from "./console/icons.tsx"
 import { createRuns } from "./console/runs.ts"
@@ -215,20 +214,18 @@ export const Console = clientEntry(import.meta.url, function Console(handle: Han
     refresh()
     setTimeout(focusInput, 30)
   }
-  // Set by /welcome: run onboarding once the Console is on screen. The cookie card waits until it is over.
-  let onboarding = false
-  const maybeOnboard = () => {
-    if (onboarding || isGuest || !document.cookie.split("; ").includes("ctl_tour=1")) return
-    document.cookie = "ctl_tour=; Path=/; Max-Age=0"
-    onboarding = true
-    goView("home")
-    refresh()
-    setTimeout(() => startOnboarding(() => { onboarding = false; goView("home"); refresh() }, handle.signal), 400)
+  // Signing in needs the session cookie, so refusing everything means signing out.
+  const rejectStorage = () => {
+    try { for (const key of [CHAT_KEY, STORE_KEY, CHAT_ID_KEY, CHAT_OWNER_KEY, STORAGE_CHOICE_KEY]) localStorage.removeItem(key) } catch {}
+    consoleCache.clear()
+    const form = document.createElement("form")
+    form.method = "post"
+    form.action = "/logout"
+    document.body.append(form)
+    form.submit()
   }
-
-  const storageCard = () => !onboarding && !isGuest && loaded && userId && (choiceOpen || !storageChoice()) ? (
+  const storageCard = () => !isGuest && loaded && userId && (choiceOpen || !storageChoice()) ? (
     <section class="cx-guest-card cx-consent" aria-labelledby="cx-storage-h">
-      <button class="cx-consent-x" type="button" aria-label="Close" title="Close" mix={on("click", () => { if (storageChoice()) { choiceOpen = false; refresh() } else chooseStorage("min") })}>×</button>
       <h2 id="cx-storage-h">Cookies and storage</h2>
       <p>
         A sign-in cookie is required. Accept all also saves chats and page data in this browser so pages open faster.{" "}
@@ -237,6 +234,7 @@ export const Console = clientEntry(import.meta.url, function Console(handle: Han
       <div class="cx-guest-actions">
         <button class="cx-btn-dark" type="button" mix={on("click", () => chooseStorage("all"))}>Accept all</button>
         <button class="cx-btn-line" type="button" mix={on("click", () => chooseStorage("min"))}>Essential only</button>
+        <button class="cx-btn-line cx-consent-reject" type="button" mix={on("click", rejectStorage)}>Reject and sign out</button>
       </div>
     </section>
   ) : null
@@ -800,7 +798,6 @@ export const Console = clientEntry(import.meta.url, function Console(handle: Han
     // Fetched up front so these pages are ready before they are opened.
     void loadArtifacts()
     void searchWorkspace()
-    maybeOnboard()
     void loadRunSessions(true)
     void restoreChat()
     void loadConnectors(true)
@@ -1849,6 +1846,12 @@ export const Console = clientEntry(import.meta.url, function Console(handle: Han
                           <span>Skills</span>
                           {ic(ICON.right, "cx-chev-r")}
                         </button>
+                        {isGuest ? null : (
+                          <button class="cx-item" type="button" role="menuitem" mix={on("click", () => { choiceOpen = true; menuOpen = false; refresh() })}>
+                            {ic(ICON.check)}
+                            <span>Cookie choice</span>
+                          </button>
+                        )}
                         <button class="cx-item" type="button" role="menuitem" mix={on("click", openConnectors)}>
                           {ic(ICON.plug)}
                           <span>Connectors</span>
@@ -2015,6 +2018,8 @@ export const Console = clientEntry(import.meta.url, function Console(handle: Han
           <div class="cx-compose-dock">
             {guestBlock() ?? composer({ dock: true })}
             {guestConsent()}
+          {storageCard()}
+            {storageCard()}
             {guestNote()}
           </div>
         </div>
@@ -2038,7 +2043,7 @@ export const Console = clientEntry(import.meta.url, function Console(handle: Han
       <div class="cx-hero">
         <div class="cx-mark">{ic(computer ? ICON.code : ICON.monitor)}</div>
         <h1 class="cx-h1">{computer ? "What should we build?" : "What should we work on?"}</h1>
-        <p class="cx-sub">{computer ? "Runs in a sandbox and uses AI credits." : "Describe a goal and follow each step as the agent works."}</p>
+        <p class="cx-sub">{computer ? "Runs code and works with files in a sandboxed computer, metered in AI credits." : "Describe a goal and follow each step as the agent works."}</p>
         {composer()}
         {computer ? computerChips() : chips()}
         {setupCard()}
@@ -2550,7 +2555,6 @@ export const Console = clientEntry(import.meta.url, function Console(handle: Han
         </aside>
 
         <div class="cx-main">
-          {storageCard()}
           <header class="cx-top">
             <span class="cx-top-spacer" />
             {isGuest ? (
@@ -2579,7 +2583,6 @@ export const Console = clientEntry(import.meta.url, function Console(handle: Han
                     </>
                   ) : (
                     <>
-                      <button class="cx-pop-item" type="button" role="menuitem" mix={on("click", () => { choiceOpen = true; popup = ""; refresh() })}>Cookie choice</button>
                       <a href="/settings" role="menuitem">Settings</a>
                       <a href="/settings?apps=1" role="menuitem">Manage connectors</a>
                       <a href="/plan" role="menuitem">Plans</a>
@@ -2597,7 +2600,7 @@ export const Console = clientEntry(import.meta.url, function Console(handle: Han
             {popup === "usage" ? (
               <div class="cx-pop top-right" data-pop="" role="dialog" aria-label="Usage">
                 <h4>AI credits</h4>
-                <p class="cx-pop-note">Spending counts toward both the weekly and monthly limit.</p>
+                <p class="cx-pop-note">Every action counts against both caps — you can spend at most the weekly amount in a week and the monthly amount in a month.</p>
                 {credits ? (
                   <>
                     <div class="cx-pop-row"><span>This week</span><b>{centsMoney(credits.weekCents)} left</b></div>

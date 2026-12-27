@@ -16,7 +16,7 @@ export function TermsPage() {
       </div>
 
       <div class="prose">
-        <p class="updated">Last updated: December 27, 2026</p>
+        <p class="updated">Last updated: December 10, 2026</p>
 
         <h2>Agreement</h2>
         <p>
@@ -26,9 +26,8 @@ export function TermsPage() {
 
         <h2>Who may use it</h2>
         <p>
-          You must be at least 13 years old, or older if your country requires it. Discord is optional. If you connect a
-          server, you must be authorised to manage it and follow Discord’s Terms of Service and Community Guidelines.
-          You are
+          The Service is for people who are authorised to manage the Discord server it is connected to. You must follow
+          Discord's Terms of Service and Community Guidelines, and you must be old enough to use Discord. You are
           responsible for your account and for keeping your password secure. To limit abuse, no more than three
           accounts may be created from the same network in any 24-hour period.
         </p>
@@ -80,7 +79,7 @@ export function TermsPage() {
         <h2>Availability</h2>
         <p>
           The Service is provided "as is" and "as available". It may be interrupted, changed or discontinued, and it
-          depends on third-party services such as AI model and connected-app providers, our hosting and database providers, our sandbox provider and
+          depends on third-party services such as Discord, our hosting and database providers, our sandbox provider and
           our email provider that we do not control.
         </p>
 
@@ -90,7 +89,7 @@ export function TermsPage() {
         <h2>Limitation of liability</h2>
         <p>
           To the fullest extent the law allows, we are not liable for indirect or consequential losses, or for loss of
-          data, members or content on your server or connected accounts, arising from your use of the Service. Nothing in these terms limits
+          data, members or content on your server, arising from your use of the Service. Nothing in these terms limits
           liability that cannot be limited by law.
         </p>
 

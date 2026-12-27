@@ -16,7 +16,7 @@ export function PrivacyPage() {
       </div>
 
       <div class="prose">
-        <p class="updated">Last updated: December 27, 2026</p>
+        <p class="updated">Last updated: December 25, 2026</p>
 
         <h2>Who this covers</h2>
         <p>
@@ -146,7 +146,7 @@ export function PrivacyPage() {
         </p>
         <p>
           Signed-in users are asked too. Accept all saves chats and page data in your browser. Essential only keeps just
-          the sign-in cookie and your settings.
+          the sign-in cookie and your settings. Reject signs you out, because signing in needs the cookie.
         </p>
         <ul>
           <li>
@@ -204,18 +204,18 @@ export function PrivacyPage() {
         </p>
 
         <p>
-          If a signed-in user chooses Accept all, this device can keep chat history, session-list summaries, schedules,
-          connector availability and Discord connection details in browser storage. List snapshots are usable for up to
-          24 hours; expired records are discarded when the cache is next opened or read. The Console shows them while
-          refreshing from the server. Snapshots are scoped to the account and login session and
+          For signed-in users, this device can keep session-list summaries, schedules, connector availability and
+          Discord connection details in IndexedDB and session storage. Snapshots are usable for up to two minutes;
+          expired records are discarded when the cache is next opened or read. Setup warms these lists, and the Console
+          shows them while refreshing from the server. Snapshots are scoped to the account and login session and
           cleared on sign-out or account deletion. Browser storage may be unavailable or cleared at any time.
-          List snapshots do not contain full conversations, artifact galleries, search results, tool outputs or credit balances.
+          This cache does not contain full conversations, artifact galleries, search results, tool outputs or credit balances.
         </p>
 
         <h2>Security</h2>
         <p>
           The application uses HTTPS APIs for services such as email delivery. Database transport depends on the
-          deployment's connection settings. Passwords are stored as hashes, and runs are subject to execution and plan limits. No system is perfectly secure, so please use a strong, unique password and keep your connected accounts
+          deployment's connection settings. Passwords are stored as hashes, and runs are subject to execution and plan limits. No system is perfectly secure, so please use a strong, unique password and keep your Discord account
           secure.
         </p>
 
@@ -235,7 +235,7 @@ export function PrivacyPage() {
 
         <h2>Children</h2>
         <p>
-          The Service is intended for people aged 13 or over, or older where local law requires, and is not directed at children.
+          The Service is intended for people who meet Discord's minimum age requirement and is not directed at children.
         </p>
 
         <h2>Changes</h2>
