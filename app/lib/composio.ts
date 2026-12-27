@@ -123,22 +123,43 @@ let catalogCache: { at: number; items: { slug: string; name: string; noAuth: boo
 // Every toolkit Composio offers (open-access mode only). The catalog changes rarely, so it is cached;
 // a failed fetch is not cached so the next Settings load retries. `noAuth` marks apps that need no
 // sign-in at all — their tools run without a connected account.
+// The catalog is ~2,600 toolkits but the API caps a page at 1,000 and the SDK's list transform drops
+// next_cursor, so page through the REST endpoint directly — otherwise ~60% of connectable apps would
+// never appear in search.
+async function fetchAllToolkits(): Promise<{ slug: string; name: string; noAuth: boolean; managedAuth: boolean }[]> {
+  const items: { slug: string; name: string; noAuth: boolean; managedAuth: boolean }[] = []
+  let cursor = ""
+  for (let page = 0; page < 10; page++) {
+    const url = `https://backend.composio.dev/api/v3/toolkits?limit=1000&sort_by=alphabetically${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""}`
+    const res = await fetch(url, {
+      headers: { "x-api-key": process.env.COMPOSIO_API_KEY ?? "" },
+      signal: AbortSignal.timeout(20_000),
+    })
+    if (!res.ok) throw new Error(`Composio toolkit list failed: ${res.status}`)
+    const json = (await res.json()) as {
+      items?: { slug?: string; name?: string; no_auth?: boolean; composio_managed_auth_schemes?: string[] }[]
+      next_cursor?: string
+    }
+    for (const toolkit of json.items ?? []) {
+      if (!toolkit.slug || !toolkit.name) continue
+      items.push({
+        slug: toolkit.slug.toLowerCase(),
+        name: toolkit.name,
+        noAuth: toolkit.no_auth === true,
+        // Composio only has managed OAuth credentials for some toolkits; the rest need the user's own
+        // API keys (use_custom_auth) and cannot be connected through the hosted sign-in at all.
+        managedAuth: (toolkit.composio_managed_auth_schemes?.length ?? 0) > 0,
+      })
+    }
+    cursor = json.next_cursor ?? ""
+    if (!cursor) break
+  }
+  return items.sort((a, b) => a.name.localeCompare(b.name))
+}
+
 export async function toolkitCatalog(): Promise<{ slug: string; name: string; noAuth: boolean; managedAuth: boolean }[]> {
   if (catalogCache && Date.now() - catalogCache.at < CATALOG_CACHE_MS) return catalogCache.items
-  // The SDK's list response is a bare array (its next_cursor is dropped in the transform), so ask
-  // for a large page in one call rather than paginate.
-  const page = await client().toolkits.get({ limit: 1000, sortBy: "alphabetically" })
-  const items = page
-    .filter((toolkit) => toolkit.slug && toolkit.name)
-    .map((toolkit) => ({
-      slug: toolkit.slug.toLowerCase(),
-      name: toolkit.name,
-      noAuth: toolkit.noAuth === true,
-      // Composio only has managed OAuth credentials for some toolkits; the rest need the user's own
-      // API keys (use_custom_auth) and cannot be connected through the hosted sign-in at all.
-      managedAuth: (toolkit.composioManagedAuthSchemes?.length ?? 0) > 0,
-    }))
-    .sort((a, b) => a.name.localeCompare(b.name))
+  const items = await fetchAllToolkits()
   catalogCache = { at: Date.now(), items }
   return items
 }
