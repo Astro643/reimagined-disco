@@ -134,7 +134,7 @@ html{scroll-padding-top:92px}
 .cx.sheet-open .cx-scrim{display:block;position:absolute;inset:0;z-index:35}
 .cx .cx-sheet .cx-sess{padding:8px 10px;border-radius:12px;font-size:13.5px}
 .cx .cx-sheet .cx-sess.selected{background:rgba(40,25,70,.1);font-weight:500}
-@media (prefers-reduced-motion:no-preference){.cx .cx-dock-thumb{transition:transform .32s cubic-bezier(.3,1.3,.5,1)}}
+@media (prefers-reduced-motion:no-preference){.cx .cx-dock-thumb{transition:transform .35s var(--liquid)}}
 @media (prefers-reduced-transparency:reduce){.cx .cx-glass{background:#fff;-webkit-backdrop-filter:none;backdrop-filter:none}}
 .cx .cx-sheet .sess-menu{position:static;width:160px;margin:4px 0 6px auto}
 .cx .cx-sheet .cx-sess-opt{top:6px;transform:none}
@@ -150,7 +150,7 @@ html{scroll-padding-top:92px}
 .cx .cx-dock .cx-dock-n{background:#fff;color:#191919}
 .cx .cx-dock .cx-avatar{box-shadow:0 0 0 1px rgba(255,255,255,.6)}
 @media (prefers-reduced-motion:no-preference){
-  .cx .cx-dock-thumb{transition:transform .46s cubic-bezier(.34,1.4,.5,1)}
+  .cx .cx-dock-thumb{transition:transform .46s var(--liquid)}
   .cx .cx-dock-thumb[data-flow="a"]{animation:cx-flow-a .46s ease-out}
   .cx .cx-dock-thumb[data-flow="b"]{animation:cx-flow-b .46s ease-out}
 }
@@ -167,9 +167,9 @@ html{scroll-padding-top:92px}
 @media (prefers-reduced-motion:no-preference){
   .cx .cx-page{animation:cx-rise .42s cubic-bezier(.3,1.35,.5,1) backwards}
   .cx .cx-sheet{animation:cx-pour .4s cubic-bezier(.3,1.35,.5,1) backwards}
-  .cx .cx-page :is(.cx-btn-dark,.cx-btn-line),.cx .cx-tabs button{transition:scale .35s cubic-bezier(.3,2,.5,1),background-color .15s}
+  .cx .cx-page :is(.cx-btn-dark,.cx-btn-line),.cx .cx-tabs button{transition:scale .35s var(--liquid),background-color .15s}
   .cx .cx-page :is(.cx-btn-dark,.cx-btn-line):active:not(:disabled),.cx .cx-tabs button:active,.cx .cx-dock-item:active{scale:.93}
-  .cx .cx-dock-item{transition:scale .35s cubic-bezier(.3,2,.5,1)}
+  .cx .cx-dock-item{transition:scale .35s var(--liquid)}
 }
 @keyframes cx-rise{from{opacity:0;translate:0 14px}}
 @keyframes cx-pour{from{opacity:0;scale:.82 .55;translate:0 18px}}
@@ -196,8 +196,8 @@ html{scroll-padding-top:92px}
 
 /* Onboarding spotlight */
 .ob-layer{position:fixed;inset:0;z-index:200}
-.ob-spot,.ob-tip{position:fixed;transition:left .6s cubic-bezier(.34,1.4,.5,1),top .6s cubic-bezier(.34,1.4,.5,1),width .5s cubic-bezier(.34,1.6,.5,1),height .7s cubic-bezier(.34,1.6,.5,1)}
-.ob-spot{border-radius:22px;box-shadow:0 0 0 200vmax rgba(0,0,0,.66),0 0 0 2px rgba(255,255,255,.85),0 10px 36px rgba(0,0,0,.45);pointer-events:none}
+.ob-spot,.ob-tip{position:fixed;transition:left .6s var(--liquid),top .6s var(--liquid),width .4s ease-out,height .4s ease-out}
+.ob-spot{border-radius:22px;box-shadow:0 0 0 200vmax rgba(0,0,0,.5),0 0 0 2px rgba(255,255,255,.85),0 10px 36px rgba(0,0,0,.45);pointer-events:none}
 .ob-tip{width:min(280px,calc(100vw - 24px));padding:16px;border-radius:22px;background:#fff;color:#191919;border:1px solid rgba(25,25,25,.1);box-shadow:0 18px 44px -12px rgba(0,0,0,.25)}
 .ob-tip small{font-size:12px;color:#777}
 .ob-tip h2{margin:4px 0;font-size:16px;font-weight:500}
@@ -206,3 +206,10 @@ html{scroll-padding-top:92px}
 .ob-tip button{padding:7px 16px;border-radius:999px;font-size:13px;font-weight:500}
 .ob-tip [data-next]{background:#191919;color:#fff}
 @media (prefers-reduced-motion:reduce){.ob-spot,.ob-tip{transition:none}}
+.cx .cx-automation-item.is-paused .cx-auto-row>div:first-child{opacity:.55}
+.cx .cx-auto-edit{display:flex;flex-wrap:wrap;gap:12px;margin:8px 0 12px;padding:14px;border:1px solid var(--line);border-radius:16px;background:#fff}
+.cx .cx-auto-edit label{display:grid;gap:5px;font-size:12.5px;flex:1 1 150px}
+.cx .cx-auto-edit .cx-auto-wide{flex-basis:100%;margin:0}
+.cx .cx-auto-edit :is(textarea,select,input){width:100%;padding:8px 10px;border:1px solid var(--line);border-radius:10px;font:inherit;font-size:14px;background:#fff;color:inherit}
+@media (min-width:641px){.cx .cx-automation-item .cx-auto-row>.cx-automation-actions{flex:0 0 auto;flex-wrap:nowrap}}
+@media (max-width:640px){.cx .cx-automation-item .cx-auto-row>div:first-child{flex:0 0 auto}}

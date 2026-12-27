@@ -48,7 +48,7 @@
 .cx-sec-tools{display:flex;gap:4px}
 .cx-sec-tools button{width:24.5px;height:24.5px;display:grid;place-items:center;border-radius:8px}
 .cx-sec-tools button:hover{background:var(--cx-hover)}
-.cx-chev{transition:transform .15s}
+.cx-chev{transition:transform .35s var(--liquid)}
 .cx-chev[data-open=false]{transform:rotate(-90deg)}
 .cx-empty-note{padding:4px 6.5px;color:var(--cx-faint);font-size:13px}
 .cx-sess{display:block;width:100%;padding:6.5px;border-radius:10px;font-size:13.5px;text-align:left;color:var(--cx-ink);white-space:nowrap;overflow:hidden;
@@ -459,7 +459,7 @@
 
 /* ---------- Responsive ---------- */
 @media (max-width:900px){
-  .cx-side{position:fixed;left:0;top:0;bottom:0;z-index:40;width:min(300px,86vw);transform:translateX(-102%);transition:transform .18s cubic-bezier(.2,.8,.2,1);margin-left:0!important}
+  .cx-side{position:fixed;left:0;top:0;bottom:0;z-index:40;width:min(300px,86vw);transform:translateX(-102%);transition:transform .35s var(--liquid);margin-left:0!important}
   .cx.side-open .cx-side{transform:none;box-shadow:0 0 60px rgba(0,0,0,.2)}
   .cx.side-open .cx-scrim{display:block;position:fixed;inset:0;z-index:35;background:rgba(19,30,32,.4)}
   .cx-topside{display:inline-grid}
@@ -511,7 +511,7 @@
 .cx-create .cx-h1{margin-bottom:10px}
 .cx-create .cx-lede{margin:0 auto 24.5px}
 .cx-icons{display:flex;gap:18px;justify-content:center;margin:0 0 24.5px;flex-wrap:wrap}
-.cx-icon-pick{width:76.5px;height:76.5px;border-radius:50%;background:#fff;display:grid;place-items:center;padding:16.5px;box-shadow:0 0 0 8px rgba(25,25,25,.05),0 1px 3px rgba(25,25,25,.08);transition:box-shadow .15s,transform .15s}
+.cx-icon-pick{width:76.5px;height:76.5px;border-radius:50%;background:#fff;display:grid;place-items:center;padding:16.5px;box-shadow:0 0 0 8px rgba(25,25,25,.05),0 1px 3px rgba(25,25,25,.08);transition:box-shadow .15s,transform .35s var(--liquid)}
 .cx-icon-pick:hover{transform:translateY(-2px)}
 .cx-icon-pick svg{width:100%;height:100%;}
 .cx-icon-pick[aria-checked=true]{box-shadow:0 0 0 3px var(--cx-ink),0 0 0 11px rgba(25,25,25,.08)}
@@ -622,7 +622,7 @@ button.cx-art{width:100%;font:inherit;text-align:left;cursor:pointer;color:inher
 .cx{--cx-ease:cubic-bezier(.2,.8,.2,1)}
 @media (prefers-reduced-motion:no-preference){
   .cx.open{animation:cx-fade .12s ease-out}
-  .cx :where(button,a){transition:background-color .1s,border-color .1s,color .1s,opacity .1s,transform .1s var(--cx-ease)}
+  .cx :where(button,a){transition:background-color .1s,border-color .1s,color .1s,opacity .1s,transform .35s var(--liquid)}
   .cx :where(button:not(:disabled)):active{transform:scale(.96)}
   .cx :where(.cx-pop,.cx-menu,.cx-dialog){animation:cx-pop .14s var(--cx-ease)}
 }

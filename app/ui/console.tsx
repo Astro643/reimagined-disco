@@ -13,7 +13,7 @@ import {
   MAX_CHAT_ITEMS, MAX_ITEMS, MODE_HINT_KEY, MODE_KEY, POLL_MS, SESSIONS_SHOWN,
   SLOW_API_MS, SLOW_POLL_MS, STORE_KEY,
   STREAM_RETRY_MS, STREAM_SAFETY_POLL_MS, SESSION_RETRY_MS, TOOLS_KEY, centsMoney, connectorBlurb,
-  fmtSize, mergeRunStep, scheduleWhen, stamp,
+  fmtSize, mergeRunStep, scheduleWhen, splitInterval, UNIT_MINUTES, DAY_LABELS, stamp,
   type Attachment, type ChatMsg, type ConnectorItem, type ConsoleViewer, type CreditInfo,
   type DiscordStatus, type Mode, type OpItem, type Popup, type PreviewData,
   type RunSession, type ScheduleItem, type View,
@@ -125,6 +125,10 @@ export const Console = clientEntry(import.meta.url, function Console(handle: Han
   const automationAcceptedIds = new Map<string,string>()
   const automationMessages = new Map<string,string>()
   const expandedAutomations = new Set<string>()
+  // The automation being edited. Cadence is sent only if it changed, so a prompt fix keeps the next run time.
+  type Draft = { id: string; prompt: string; kind: string; runAt: string; weekday: number; every: number; unit: keyof typeof UNIT_MINUTES; cadence: string; saving: boolean; error: string }
+  let editing: Draft | null = null
+  const togglingSchedules = new Set<string>()
   let artNewest = true
   let pluginTab: "plugins" | "skills" = "plugins"
   let pluginScope: "discover" | "installed" = "discover"
@@ -750,7 +754,7 @@ export const Console = clientEntry(import.meta.url, function Console(handle: Han
       schedulesRequest++; schedulesLoading = false; schedulesError = ""
       workspaceSearchRequest++; searchController?.abort(); clearTimeout(workspaceSearchTimer)
       workspaceResults = []; workspaceCursor = null; workspaceSearchError = ""; workspaceSearchLoading = false; searchAt = 0; artifactsAt = 0; schedulesAt = 0
-      automationRequestIds.clear(); automationAcceptedIds.clear(); automationMessages.clear(); expandedAutomations.clear(); runningSchedules.clear()
+      automationRequestIds.clear(); automationAcceptedIds.clear(); automationMessages.clear(); expandedAutomations.clear(); togglingSchedules.clear(); editing = null; runningSchedules.clear()
       resetArtifacts()
       sessionsRequest++; connectorsRequest++
       sessionsLoading = false; connectorsLoading = false
@@ -1377,7 +1381,7 @@ export const Console = clientEntry(import.meta.url, function Console(handle: Han
       schedulesRequest++; schedulesLoading = false; schedulesError = ""
       workspaceSearchRequest++; searchController?.abort(); clearTimeout(workspaceSearchTimer)
       workspaceResults = []; workspaceCursor = null; workspaceQuery = ""; workspaceSearchLoading = false; workspaceSearchError = ""
-      automationRequestIds.clear(); automationAcceptedIds.clear(); automationMessages.clear(); expandedAutomations.clear(); runningSchedules.clear()
+      automationRequestIds.clear(); automationAcceptedIds.clear(); automationMessages.clear(); expandedAutomations.clear(); togglingSchedules.clear(); editing = null; runningSchedules.clear()
       resetArtifacts()
       close()
       userId = ""; cacheScope = ""; userPlan = null; userName = ""
@@ -1697,7 +1701,7 @@ export const Console = clientEntry(import.meta.url, function Console(handle: Han
     refresh()
     handle.queueTask(() => {
       if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return
-      modeThumb?.animate([{ transform: from }, { transform: to }], { duration: 280, easing: "cubic-bezier(.3,.7,.2,1)" })
+      modeThumb?.animate([{ transform: from }, { transform: to }], { duration: 420, easing: "cubic-bezier(.34,1.4,.5,1)" })
     })
     setTimeout(focusInput, 30)
   }
@@ -2095,6 +2099,105 @@ export const Console = clientEntry(import.meta.url, function Console(handle: Han
     </div>
   )
 
+  const cadenceOf = (d: Draft) => ({
+    kind: d.kind,
+    run_at: d.runAt,
+    weekday: d.kind === "weekly" ? d.weekday : null,
+    interval_minutes: d.kind === "interval" ? d.every * UNIT_MINUTES[d.unit] : null,
+  })
+  const editAutomation = (schedule: ScheduleItem) => {
+    const [every, unit] = splitInterval(schedule.interval_minutes || 60)
+    const next: Draft = {
+      id: schedule.id, prompt: schedule.prompt, kind: schedule.kind,
+      runAt: schedule.kind === "interval" ? "09:00" : schedule.run_at,
+      weekday: schedule.weekday ?? 1, every, unit, cadence: "", saving: false, error: "",
+    }
+    next.cadence = JSON.stringify(cadenceOf(next))
+    editing = editing?.id === schedule.id ? null : next
+    refresh()
+  }
+  const patchEdit = (change: Partial<Draft>) => {
+    if (editing) Object.assign(editing, change)
+    refresh()
+  }
+  const saveAutomation = async () => {
+    const d = editing
+    if (!d || d.saving) return
+    const cadence = cadenceOf(d)
+    const minutes = cadence.interval_minutes
+    const problem = !d.prompt.trim() ? "Write what the automation should do."
+      : d.kind === "interval" && !(Number.isInteger(minutes) && minutes! >= 5 && minutes! <= 10080) ? "Choose an interval from 5 minutes to 7 days."
+      : d.kind !== "interval" && !d.runAt ? "Choose a time." : ""
+    if (problem) return patchEdit({ error: problem })
+    const identity = consoleCache.ticket()
+    patchEdit({ saving: true, error: "" })
+    try {
+      const body = { id: d.id, prompt: d.prompt.trim(), ...(JSON.stringify(cadence) === d.cadence ? {} : cadence) }
+      const r = await api("/api/controller/schedules/update", { method: "POST", body, signal: handle.signal })
+      if (!consoleCache.sameIdentity(identity) || handle.signal.aborted) return
+      if (!r.ok) { d.saving = false; d.error = reason(r, "Could not save your changes.") }
+      else {
+        if (editing === d) editing = null
+        automationMessages.set(d.id, "Changes saved.")
+        await loadSchedules()
+      }
+    } catch {
+      if (consoleCache.sameIdentity(identity)) { d.saving = false; d.error = "Could not reach the server. Try saving again." }
+    }
+    if (!handle.signal.aborted) refresh()
+  }
+  const toggleAutomation = async (schedule: ScheduleItem) => {
+    if (togglingSchedules.has(schedule.id)) return
+    const identity = consoleCache.ticket()
+    const enabled = schedule.enabled === false
+    togglingSchedules.add(schedule.id)
+    automationMessages.delete(schedule.id)
+    refresh()
+    try {
+      const r = await api("/api/controller/schedules/toggle", { method: "POST", body: { id: schedule.id, enabled }, signal: handle.signal })
+      if (!consoleCache.sameIdentity(identity) || handle.signal.aborted) return
+      if (r.ok) await loadSchedules()
+      else automationMessages.set(schedule.id, reason(r, enabled ? "Could not resume this automation." : "Could not pause this automation."))
+    } catch {
+      if (consoleCache.sameIdentity(identity)) networkError()
+    } finally {
+      if (consoleCache.sameIdentity(identity)) { togglingSchedules.delete(schedule.id); if (!handle.signal.aborted) refresh() }
+    }
+  }
+  const editForm = (d: Draft, tz: string) => (
+    <form class="cx-auto-edit" aria-label="Edit automation" mix={on("submit", (event) => { event.preventDefault(); void saveAutomation() })}>
+      <label class="cx-auto-wide">Task
+        <textarea rows={3} maxLength={2000} value={d.prompt} mix={on("input", (event) => patchEdit({ prompt: (event.currentTarget as HTMLTextAreaElement).value }))} />
+      </label>
+      <label>Repeats
+        <select mix={on("change", (event) => patchEdit({ kind: (event.currentTarget as HTMLSelectElement).value }))}>
+          {[["daily", "Every day"], ["weekdays", "Every weekday"], ["weekly", "Every week"], ["interval", "At an interval"]].map(([value, label]) => <option key={value} value={value} selected={d.kind === value}>{label}</option>)}
+        </select>
+      </label>
+      {d.kind === "weekly" ? <label>Day
+        <select mix={on("change", (event) => patchEdit({ weekday: Number((event.currentTarget as HTMLSelectElement).value) }))}>
+          {DAY_LABELS.map((day, index) => <option key={day} value={String(index)} selected={d.weekday === index}>{day}</option>)}
+        </select>
+      </label> : null}
+      {d.kind === "interval" ? [
+        <label key="every">Every
+          <input type="number" min="1" step="1" value={String(d.every)} mix={on("input", (event) => patchEdit({ every: Number((event.currentTarget as HTMLInputElement).value) }))} />
+        </label>,
+        <label key="unit">Unit
+          <select mix={on("change", (event) => patchEdit({ unit: (event.currentTarget as HTMLSelectElement).value as Draft["unit"] }))}>
+            {Object.keys(UNIT_MINUTES).map((unit) => <option key={unit} value={unit} selected={d.unit === unit}>{unit}</option>)}
+          </select>
+        </label>,
+      ] : <label key="time">Time ({tz})
+        <input type="time" value={d.runAt} mix={on("input", (event) => patchEdit({ runAt: (event.currentTarget as HTMLInputElement).value }))} />
+      </label>}
+      {d.error ? <p class="cx-auto-wide" role="alert">{d.error}</p> : null}
+      <div class="cx-auto-wide cx-automation-actions">
+        <button class="cx-btn-dark" type="submit" disabled={d.saving}>{d.saving ? "Saving…" : "Save changes"}</button>
+        <button class="cx-btn-line" type="button" mix={on("click", () => { editing = null; refresh() })}>Cancel</button>
+      </div>
+    </form>
+  )
   const automationStatus = (status: string) => ({ queued: "Queued", planning: "Starting", processing: "Running", awaiting_approval: "Waiting", completed: "Completed", failed: "Failed", skipped: "Not started", cancelled: "Cancelled", interrupted: "Start status unknown", unavailable: "Run history removed" } as Record<string,string>)[status] ?? status
   const openAutomationRun = (schedule: ScheduleItem, attempt: ScheduleAttempt) => {
     if (attempt.runId) openRunSession({ id: attempt.runId, prompt: schedule.prompt, status: attempt.status, kind: attempt.runKind ?? "agent", ts: Date.parse(attempt.createdAt) })
@@ -2114,25 +2217,29 @@ export const Console = clientEntry(import.meta.url, function Console(handle: Han
       {schedulesLoading && !schedulesAt && !schedules.length ? placeholder("Loading automations") : null}
       {schedulesAt && !schedules.length && !schedulesError ? <div class="cx-empty">
         <b>No automations yet</b>
-        <p>Try “every day at 9am: summarize project updates”.</p>
+        <p>Try “every weekday at 9am: summarize project updates” or “every 2 hours: check for new issues”.</p>
       </div> : null}
       <div class="cx-auto-list" aria-label="Your automations">
         {schedules.map((schedule) => {
           const latest = schedule.recent?.[0]
           const active = latest && activeScheduleAttempt(latest.status)
-          return <section class="cx-automation-item" key={schedule.id}>
+          const paused = schedule.enabled === false
+          return <section class={paused ? "cx-automation-item is-paused" : "cx-automation-item"} key={schedule.id}>
             <div class="cx-auto-row">
               <div>
                 <p>{schedule.prompt}</p>
-                <small>{scheduleWhen(schedule)} ({schedule.tz}) · Next {new Date(schedule.next_run_at).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}</small>
+                <small>{scheduleWhen(schedule)} ({schedule.tz}) · {paused ? "Paused" : `Next ${new Date(schedule.next_run_at).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}`}</small>
                 {latest ? <small class="cx-automation-outcome">{automationStatus(latest.status)} · {stamp(Date.parse(latest.createdAt))}{latest.detail ? ` · ${latest.detail}` : ""}</small> : <small class="cx-automation-outcome">No recorded runs yet</small>}
               </div>
               <div class="cx-automation-actions">
                 <button class="cx-btn-line" type="button" disabled={runningSchedules.has(schedule.id) || Boolean(active) || cancellingSchedules.has(schedule.id)} mix={on("click", () => void runAutomation(schedule))}>{runningSchedules.has(schedule.id) ? "Starting…" : "Run now"}</button>
+                <button class="cx-btn-line" type="button" disabled={togglingSchedules.has(schedule.id) || cancellingSchedules.has(schedule.id)} mix={on("click", () => void toggleAutomation(schedule))}>{paused ? "Resume" : "Pause"}</button>
+                <button class="cx-btn-line" type="button" aria-expanded={editing?.id === schedule.id ? "true" : "false"} mix={on("click", () => editAutomation(schedule))}>Edit</button>
                 <button class="cx-btn-line" type="button" aria-expanded={expandedAutomations.has(schedule.id) ? "true" : "false"} mix={on("click", () => { if (expandedAutomations.has(schedule.id)) expandedAutomations.delete(schedule.id); else expandedAutomations.add(schedule.id); refresh() })}>History</button>
                 <button class="op-cancel" type="button" disabled={cancellingSchedules.has(schedule.id)} aria-label={"Delete automation: " + schedule.prompt} mix={on("click", () => void deleteSchedule(schedule.id))}>Delete</button>
               </div>
             </div>
+            {editing?.id === schedule.id ? editForm(editing, schedule.tz) : null}
             {automationMessages.get(schedule.id) ? <p class="cx-side-note" role="status">{automationMessages.get(schedule.id)}</p> : null}
             {latest?.status === "interrupted" ? <p class="cx-side-note">Check Sessions before starting another run; the previous start outcome is unknown.</p> : null}
             {expandedAutomations.has(schedule.id) ? <div class="cx-automation-history">

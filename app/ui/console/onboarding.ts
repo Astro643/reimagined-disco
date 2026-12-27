@@ -6,7 +6,7 @@ const STEPS: [string, string, string, boolean?][] = [
   [".cx-modes", "Chat and Code", "Chat answers and acts; Code runs tasks in a sandbox."],
   [dock("New session"), "New session", "Start a fresh conversation."],
   [dock("Search workspace"), "Search workspace", "Find saved conversations and files.", true],
-  [dock("Automations"), "Automations", "Run a task every day or week.", true],
+  [dock("Automations"), "Automations", "Schedule tasks, then pause or edit them.", true],
   [dock("Artifacts"), "Artifacts", "Download the files your runs created.", true],
   [dock("Connectors"), "Connectors and skills", "Link your apps, or equip a skill.", true],
   [dock("Sessions"), "Sessions", "Reopen past conversations and runs.", true],

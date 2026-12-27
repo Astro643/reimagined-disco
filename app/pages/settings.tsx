@@ -72,8 +72,6 @@ export function SettingsPage(handle: Handle<SettingsPageProps>) {
               </div>
               <p>
                 <a href="/plan">{"Change plan"}</a>
-                {" · "}
-                <a href="/welcome">{"Replay onboarding"}</a>
               </p>
               <form method="post" action="/settings/change-email" class="wl-inline">
                 <label class="wl-label">
@@ -88,14 +86,10 @@ export function SettingsPage(handle: Handle<SettingsPageProps>) {
               </form>
             </section>
 
-            <section class="wl-card" aria-labelledby="st-workspace">
-              <CardHead id="st-workspace" title="Setup" index="02" />
-              <p>
-                {"Show the setup screen again in this browser. Your data doesn’t change."}
-              </p>
-              <form method="post" action="/settings/recover" class="wl-inline">
-                <SubmitButton buttonClass="btn btn-sm" label="Run setup again" pendingLabel="Starting…" />
-              </form>
+            <section class="wl-card" aria-labelledby="st-onboarding">
+              <CardHead id="st-onboarding" title="Onboarding" index="02" />
+              <p>{"Take the Console tour again."}</p>
+              <p><a class="btn btn-sm" href="/welcome">{"Replay onboarding"}</a></p>
             </section>
 
             {p.apps ? (

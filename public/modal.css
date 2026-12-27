@@ -124,7 +124,7 @@ html{overflow-x:clip}
 .head h2::after{display:none}
 .head p{font-size:19px}
 .cells,.cells.two{gap:14px;border:0;background:none}
-.cell{min-height:0;padding:30px 30px 34px;border:1px solid var(--border);border-radius:22px;background:var(--surface);transition:border-color .2s,transform .2s}
+.cell{min-height:0;padding:30px 30px 34px;border:1px solid var(--border);border-radius:22px;background:var(--surface);transition:border-color .2s,transform .35s var(--liquid)}
 .cell::after{display:none}
 .cell:hover{background:var(--surface);box-shadow:none;border-color:var(--rule);transform:translateY(-2px)}
 .cell h3{font-size:19px;letter-spacing:-.02em}

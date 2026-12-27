@@ -1415,6 +1415,10 @@ export async function schedulesUpdate(context: { request: Request }) {
         fields.intervalMinutes = nextSpec.intervalMinutes ?? null
       }
     }
+    // Same limit as creation: the UI's maxLength does not bind direct API callers.
+    if (fields.prompt !== undefined && !validPrompt(fields.prompt)) {
+      return Response.json({ detail: `prompt must be a non-empty string of at most ${MAX_PROMPT} characters` }, { status: 400 })
+    }
     if (!Object.keys(fields).length) return Response.json({ detail: "Nothing to update." }, { status: 400 })
 
     const ok = await updateSchedule(id, actor.id, fields)

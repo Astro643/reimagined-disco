@@ -1,3 +1,4 @@
+:root{--liquid:cubic-bezier(.34,1.4,.5,1)}
 @layer base, rmx;
 
 @layer base {

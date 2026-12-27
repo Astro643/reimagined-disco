@@ -162,6 +162,8 @@ export interface ScheduleItem {
   kind: string
   run_at: string
   weekday: number | null
+  interval_minutes?: number | null
+  enabled?: boolean
   tz: string
   next_run_at: string
   last_run_at?: string | null
@@ -169,8 +171,18 @@ export interface ScheduleItem {
 
 export const DAY_LABELS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"]
 
-export const scheduleWhen = (s: { kind: string; run_at: string; weekday: number | null }) =>
-  `${s.kind === "weekly" && s.weekday !== null ? `Every ${DAY_LABELS[s.weekday]}` : "Every day"} at ${s.run_at}`
+export const scheduleWhen = (s: { kind: string; run_at: string; weekday: number | null; interval_minutes?: number | null }) => {
+  if (s.kind === "interval" && s.interval_minutes) {
+    const [n, unit] = splitInterval(s.interval_minutes)
+    return `Every ${n} ${n === 1 ? unit.slice(0, -1) : unit}`
+  }
+  if (s.kind === "weekdays") return `Every weekday at ${s.run_at}`
+  return `${s.kind === "weekly" && s.weekday !== null ? `Every ${DAY_LABELS[s.weekday]}` : "Every day"} at ${s.run_at}`
+}
+
+export const UNIT_MINUTES = { minutes: 1, hours: 60, days: 1440 }
+export const splitInterval = (minutes: number): [number, keyof typeof UNIT_MINUTES] =>
+  minutes % 1440 === 0 ? [minutes / 1440, "days"] : minutes % 60 === 0 ? [minutes / 60, "hours"] : [minutes, "minutes"]
 
 // Poll fast while a request is fresh, then back off. A long-running request does not need a call every 1.5s.
 export const pollDelay = (item: OpItem, now: number) => {
