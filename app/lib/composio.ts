@@ -118,19 +118,26 @@ export async function usableToolkits(userId: string, scope: readonly string[] | 
 }
 
 const CATALOG_CACHE_MS = 10 * 60_000
-let catalogCache: { at: number; items: { slug: string; name: string; noAuth: boolean }[] } | null = null
+let catalogCache: { at: number; items: { slug: string; name: string; noAuth: boolean; managedAuth: boolean }[] } | null = null
 
 // Every toolkit Composio offers (open-access mode only). The catalog changes rarely, so it is cached;
 // a failed fetch is not cached so the next Settings load retries. `noAuth` marks apps that need no
 // sign-in at all — their tools run without a connected account.
-export async function toolkitCatalog(): Promise<{ slug: string; name: string; noAuth: boolean }[]> {
+export async function toolkitCatalog(): Promise<{ slug: string; name: string; noAuth: boolean; managedAuth: boolean }[]> {
   if (catalogCache && Date.now() - catalogCache.at < CATALOG_CACHE_MS) return catalogCache.items
   // The SDK's list response is a bare array (its next_cursor is dropped in the transform), so ask
   // for a large page in one call rather than paginate.
   const page = await client().toolkits.get({ limit: 1000, sortBy: "alphabetically" })
   const items = page
     .filter((toolkit) => toolkit.slug && toolkit.name)
-    .map((toolkit) => ({ slug: toolkit.slug.toLowerCase(), name: toolkit.name, noAuth: toolkit.noAuth === true }))
+    .map((toolkit) => ({
+      slug: toolkit.slug.toLowerCase(),
+      name: toolkit.name,
+      noAuth: toolkit.noAuth === true,
+      // Composio only has managed OAuth credentials for some toolkits; the rest need the user's own
+      // API keys (use_custom_auth) and cannot be connected through the hosted sign-in at all.
+      managedAuth: (toolkit.composioManagedAuthSchemes?.length ?? 0) > 0,
+    }))
     .sort((a, b) => a.name.localeCompare(b.name))
   catalogCache = { at: Date.now(), items }
   return items

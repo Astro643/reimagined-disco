@@ -545,6 +545,11 @@ export async function connectorRequest(context: { request: Request }) {
         if (connections.some((connection) => connection.toolkit === match.slug)) {
           return Response.json({ ok: true, connected: true, name: match.name })
         }
+        // Catalog membership is not connectability: apps without Composio-managed credentials need
+        // the user's own API keys, which this flow does not collect — say so instead of dead-ending.
+        if (!match.noAuth && match.managedAuth === false) {
+          return Response.json({ detail: `"${match.name}" can't be connected automatically — it needs its own API credentials.` }, { status: 400 })
+        }
         const scope = await composio.effectiveScope(actor.id, kind)
         if (!scope?.includes(match.slug)) await composio.grantToolkit(actor.id, match.slug)
         if (match.noAuth) return Response.json({ ok: true, noAuth: true, name: match.name })

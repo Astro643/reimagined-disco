@@ -125,7 +125,10 @@ Single Remix 3.5.0 app: marketing site + Console (Search, Computer, Automations,
   the actor and reject out-of-scope toolkits, `appStatus` returns connection rows for open plans and per-app rows for
   scoped ones. `lib/composio-config.ts` is separate from `lib/composio.ts` so importing it never loads the SDK.
   Per-person grants widen the plan list: `POST /api/controller/connectors/request` resolves the name against
-  `toolkitCatalog()` (`matchToolkit` in `lib/connectors.ts`); a catalog hit grants the slug (`connector_grants:<userId>`
+  `toolkitCatalog()` (`matchToolkit` in `lib/connectors.ts`); catalog entries carry `managedAuth`
+  (from `composioManagedAuthSchemes` — apps without it need the user's own API keys and cannot be
+  host-connected, so `pickConnectors` hides them and the request endpoint rejects them); a catalog
+  hit grants the slug (`connector_grants:<userId>`
   in goal_kv, lifetime) and returns the Composio sign-in redirect (no-auth apps need none), while a miss emails
   `CONNECTOR_REQUEST_EMAIL` as a demand signal. Everywhere scope is enforced (`startConnection`, `appStatus`,
   `searchTools`, `executeTool`, `planningApps`) uses `effectiveScope(userId, actor)` = plan list ∪ grants, so a granted

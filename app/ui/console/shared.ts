@@ -88,6 +88,7 @@ export interface ConnectorItem {
   common: boolean
   noAuth: boolean
   available: boolean
+  connectable?: boolean
 }
 export interface RunSession {
   id: string

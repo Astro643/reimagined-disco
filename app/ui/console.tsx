@@ -1543,7 +1543,7 @@ export const Console = clientEntry(import.meta.url, function Console(handle: Han
             Connected
           </span>
         ) : !item.available ? (
-          connectors.canRequest ? (
+          item.connectable === false ? null : connectors.canRequest ? (
             <button
               class="cp-conn-btn"
               type="button"
@@ -2358,7 +2358,7 @@ export const Console = clientEntry(import.meta.url, function Console(handle: Han
           {item.connected ? (
             <span class="cx-card-act ok text" title="Connected">{ic(ICON.check)}</span>
           ) : !item.available ? (
-            connectors.canRequest ? (
+            item.connectable === false ? null : connectors.canRequest ? (
               <button class="cx-card-act text" type="button" disabled={Boolean(connectorRequestPending) || requestedConnectors.has(requestKey)} aria-label={"Request connector: " + item.name} mix={on("click", () => void requestConnector(item.name))}>
                 {requestedConnectors.has(requestKey) ? "Requested" : connectorRequestPending === requestKey ? "Sending…" : "Request"}
               </button>

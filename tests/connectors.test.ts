@@ -39,6 +39,23 @@ describe("pickConnectors", () => {
     assert.equal(rows.at(-1)?.available, false)
   })
 
+  it("hides catalog apps Composio cannot connect (no managed auth, not no-auth)", () => {
+    const rows = pickConnectors({
+      catalog: [
+        { slug: "gmail", name: "Gmail" },
+        { slug: "managed_app", name: "Managed App", managedAuth: true },
+        { slug: "custom_auth_app", name: "Custom Auth App", managedAuth: false },
+        { slug: "open_app", name: "Open App", noAuth: true, managedAuth: false },
+      ],
+      scope: null,
+      connected: new Set(),
+    })
+    assert.deepEqual(rows.map((row) => row.slug), ["gmail", "managed_app", "open_app"])
+    assert.equal(rows.find((row) => row.slug === "managed_app")?.connectable, true)
+    assert.equal(rows.find((row) => row.slug === "open_app")?.connectable, true)
+    assert.ok(!rows.some((row) => row.slug === "custom_auth_app"))
+  })
+
   it("has no duplicate slugs", () => {
     assert.equal(new Set(COMMON_CONNECTORS.map((app) => app.slug)).size, COMMON_CONNECTORS.length)
   })
