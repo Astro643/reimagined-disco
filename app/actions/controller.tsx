@@ -720,7 +720,13 @@ export default createController(routes, {
     async welcomeView(context) {
       const user = await accountUser(context.request, "/welcome")
       if (user instanceof Response) return user
-      return renderWelcome(context, user)
+      const query = new URL(context.request.url).searchParams
+      // The page itself is now only for connecting Discord. Everyone else gets the tour inside the Console.
+      if (query.has("connect") || query.has("n")) return renderWelcome(context, user)
+      await markOnboarded(user.id).catch((error) => console.error("onboarding flag failed:", error))
+      const res = redirect("/provision", 303)
+      res.headers.append("Set-Cookie", "ctl_tour=1; Path=/; Max-Age=600; SameSite=Lax")
+      return res
     },
     async welcomeAction(context) {
       const user = await accountUser(context.request, "/welcome")

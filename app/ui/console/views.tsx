@@ -43,7 +43,7 @@ export function createViews(ctx: ConsoleViewCtx) {
   const connectView = () => (
     <div class="cp-connect">
       <h3>Discord is optional</h3>
-      <p>Use Web Search, Code, and file uploads without connecting a server. Link Discord only for Discord tasks.</p>
+      <p>Only needed for Discord tasks.</p>
       {ctx.discord().configured ? (
         <>
           <p>

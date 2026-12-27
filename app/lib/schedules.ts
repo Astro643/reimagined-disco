@@ -1,4 +1,4 @@
-// Scheduled Cowork runs. A prompt like "every day at 9am: post the standup" is parsed
+// Scheduled runs. A prompt like "every day at 9am: post the standup" is parsed
 // deterministically (the model is never asked) into a cadence + the remaining task text.
 // next_run_at is stored as an absolute timestamptz so the sweep is a plain range scan;
 // it is recomputed in the schedule's own timezone after every fire.

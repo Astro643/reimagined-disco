@@ -59,7 +59,7 @@ export function SettingsPage(handle: Handle<SettingsPageProps>) {
       <Layout plain>
         <div class="page st">
           <h1>{"Settings"}</h1>
-          <p class="lead">{"Your account, your connected server, and your data."}</p>
+          <p class="lead">{"Account, connections and data."}</p>
           {p.notice ? <p class="auth-ok" role="status">{p.notice}</p> : null}
           {p.error ? <p class="auth-err" role="alert">{p.error}</p> : null}
 
@@ -88,45 +88,23 @@ export function SettingsPage(handle: Handle<SettingsPageProps>) {
               </form>
             </section>
 
-            <section class="wl-card" aria-labelledby="st-server">
-              <CardHead id="st-server" title="Connected server" index="02" />
-              {p.guildName ? (
-                <div class="st-split">
-                  <div class="st-server-info">
-                    <p class="st-guild">{p.guildName}</p>
-                    <p class="wl-note">{"Disconnecting stops it acting there; the bot stays in your server until you remove it in Discord."}</p>
-                  </div>
-                  <form method="post" action="/settings/unlink">
-                    <SubmitButton buttonClass="btn btn-sm" label="Disconnect server" pendingLabel="Disconnecting…" />
-                  </form>
-                </div>
-              ) : (
-                <>
-                  <p class="wl-note">{"No server connected yet."}</p>
-                  <p>
-                    <a class="btn btn-sm" href="/welcome#connect">{"Connect a server"}</a>
-                  </p>
-                </>
-              )}
-            </section>
-
             <section class="wl-card" aria-labelledby="st-workspace">
-              <CardHead id="st-workspace" title="Workspace" index="03" />
+              <CardHead id="st-workspace" title="Setup" index="02" />
               <p>
-                {"Recovering replays the first-run setup on this device and re-syncs your sessions when it finishes."}
+                {"Show the setup screen again in this browser. Your data doesn’t change."}
               </p>
               <form method="post" action="/settings/recover" class="wl-inline">
-                <SubmitButton buttonClass="btn btn-sm" label="Recover workspace" pendingLabel="Starting…" />
+                <SubmitButton buttonClass="btn btn-sm" label="Run setup again" pendingLabel="Starting…" />
               </form>
             </section>
 
             {p.apps ? (
               <section class="wl-card st-wide" id="apps" aria-labelledby="st-apps">
-                <CardHead id="st-apps" title="Connectors" index="04" />
+                <CardHead id="st-apps" title="Connectors" index="03" />
                 <p>
-                  {"Connectors let Controller read and act in your own accounts. During a run it can send, create, update or delete items without pausing for approval. Word requests precisely. Disconnecting removes the sign-in from Composio, the service that holds it."}
+                  {"During a run, Controller can send, change or delete items in connected accounts without asking first. Disconnecting removes the sign-in from Composio."}
                 </p>
-                {p.plan === "free" ? <p class="wl-note">{"Free includes a few connectors. Trial includes 25 popular connectors and can request others from the Console."}</p> : null}
+                {p.plan === "free" ? <p class="wl-note">{"Trial includes more connectors."}</p> : null}
                 {p.appsError ? <p class="auth-err">{"Could not load your apps right now."}</p> : null}
                 <ul class="wl-app-grid">
                   {p.apps.map((app) => {
@@ -183,10 +161,32 @@ export function SettingsPage(handle: Handle<SettingsPageProps>) {
               </section>
             ) : null}
 
+            <section class="wl-card" aria-labelledby="st-server">
+              <CardHead id="st-server" title="Discord (optional)" index="04" />
+              {p.guildName ? (
+                <div class="st-split">
+                  <div class="st-server-info">
+                    <p class="st-guild">{p.guildName}</p>
+                    <p class="wl-note">{"The bot stays in your server until you remove it in Discord."}</p>
+                  </div>
+                  <form method="post" action="/settings/unlink">
+                    <SubmitButton buttonClass="btn btn-sm" label="Disconnect server" pendingLabel="Disconnecting…" />
+                  </form>
+                </div>
+              ) : (
+                <>
+                  <p class="wl-note">{"Not connected."}</p>
+                  <p>
+                    <a class="btn btn-sm" href="/welcome?connect=1#connect">{"Connect a server"}</a>
+                  </p>
+                </>
+              )}
+            </section>
+
             <section class="wl-card" aria-labelledby="st-export">
               <CardHead id="st-export" title="Download your data" index="05" />
               <p>
-                {"A JSON file with account details, your Discord connection and schedules; up to 1,000 recent records each for runs, saved conversations, automation launch receipts, blueprint definitions and runs, credit activity, uploads and generated files; up to 10,000 node results from those blueprint runs; and connected-app names when available. Run records include prompts, plans and results, not a complete agent step log."}
+                {"A JSON file of your account, runs, chats, schedules and files. Long histories include recent records only."}
               </p>
               <p>
                 <a class="btn btn-sm" href="/settings/export" download="controller-data.json">{"Download my data"}</a>
@@ -196,7 +196,7 @@ export function SettingsPage(handle: Handle<SettingsPageProps>) {
             <section class="wl-card" aria-labelledby="st-runs">
               <CardHead id="st-runs" title="Delete run history" index="06" />
               <p>
-                {`You have ${p.runCount} stored run${p.runCount === 1 ? "" : "s"}. Deleting removes your saved conversations, agent and blueprint run history, generated files, prompts, plans, step logs and results. Personal blueprint definitions and schedules stay. Active work is cancelled first; an action already sent to an external service cannot be undone. This can't be undone, and it doesn't change anything already done in Discord.`}
+                {`${p.runCount} stored run${p.runCount === 1 ? "" : "s"}. Deletes conversations, run history and generated files, and cancels active work. Schedules stay. Actions already taken are not undone.`}
               </p>
               <form method="post" action="/settings/delete-runs" class="wl-inline">
                 <label class="wl-check">
@@ -210,7 +210,7 @@ export function SettingsPage(handle: Handle<SettingsPageProps>) {
             <section class="wl-card wl-danger-zone st-wide" aria-labelledby="st-delete">
               <CardHead id="st-delete" title="Delete account" index="07" />
               <p>
-                {"Permanently deletes your account, agent and blueprint runs, personal blueprint definitions, generated files, schedules, uploads, server connection and sign-in sessions. Running work is cancelled; actions already sent to external services cannot be undone. Shared blueprints remain. Account deletion can't be undone."}
+                {"Permanently deletes your account and its data, and cancels running work. Shared blueprints remain, and actions already taken are not undone."}
               </p>
               <form method="post" action="/settings/delete-account" class="wl-stack">
                 <label class="wl-label">

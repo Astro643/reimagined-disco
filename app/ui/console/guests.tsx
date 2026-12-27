@@ -38,6 +38,8 @@ export function createGuests(deps: GuestsDeps) {
   }
   const consentCard = () => (
     <section class="cx-guest-card cx-consent" aria-labelledby="cx-consent-h">
+      {/* Closing is not consent, so it counts as Reject. */}
+      <button class="cx-consent-x" type="button" aria-label="Close and reject cookies" title="Reject" mix={on("click", () => chooseConsent("rejected"))}>×</button>
       <h2 id="cx-consent-h">Cookies</h2>
       <p>
         Accept to keep your chat on this device and count free messages with one small cookie. Reject and we count by
