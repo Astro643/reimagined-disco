@@ -10,13 +10,14 @@ export async function searchWorkspace(userId: string, query: string, cursor: Wor
   return { results, nextCursor: rows.length > SEARCH_PAGE_SIZE && results.length ? nextSearchCursor(results[results.length-1]) : null }
 }
 export async function ownedSchedule(userId: string, id: string): Promise<ScheduleRow | null> {
-  const { rows } = await pool.query("SELECT * FROM schedules WHERE user_id=$1 AND id=$2 AND enabled", [userId,id])
+  // Paused schedules stay runnable on demand — only the sweeper respects enabled.
+  const { rows } = await pool.query("SELECT * FROM schedules WHERE user_id=$1 AND id=$2", [userId,id])
   return rows[0] ?? null
 }
 export async function beginScheduleAttempt(row: ScheduleRow, requestKey: string, trigger: "manual" | "scheduled") {
   const id = crypto.randomUUID()
   const inserted = await pool.query(`INSERT INTO schedule_attempts (id,user_id,schedule_id,request_key,trigger_source)
-    SELECT $1,$2,id,$4,$5 FROM schedules WHERE id=$3 AND user_id=$2 AND enabled
+    SELECT $1,$2,id,$4,$5 FROM schedules WHERE id=$3 AND user_id=$2
     ON CONFLICT (user_id,schedule_id,request_key) DO NOTHING RETURNING id`, [id,row.user_id,row.id,requestKey,trigger])
   if (inserted.rows.length) return { id: String(inserted.rows[0].id), created: true }
   const existing = await pool.query("SELECT id,status FROM schedule_attempts WHERE user_id=$1 AND schedule_id=$2 AND request_key=$3", [row.user_id,row.id,requestKey])
@@ -52,7 +53,8 @@ export async function withScheduledRun<T>(attemptId: string, userId: string, run
   try {
     await client.query("BEGIN")
     await lockAccountForWrite(client, userId)
-    const locked = await client.query(`SELECT a.id FROM schedule_attempts a JOIN schedules s ON s.id=a.schedule_id AND s.user_id=a.user_id WHERE a.id=$1 AND a.user_id=$2 AND a.status='planning' AND s.enabled FOR UPDATE OF s,a`,[attemptId,userId])
+    // enabled is intentionally not checked: a paused automation can still be run by hand.
+    const locked = await client.query(`SELECT a.id FROM schedule_attempts a JOIN schedules s ON s.id=a.schedule_id AND s.user_id=a.user_id WHERE a.id=$1 AND a.user_id=$2 AND a.status='planning' FOR UPDATE OF s,a`,[attemptId,userId])
     if (!locked.rows.length) throw new Error("Automation was removed before dispatch.")
     const result = await create(client)
     await client.query("UPDATE schedule_attempts SET status='started',detail=NULL,run_id=$3,run_kind=$4,updated_at=now() WHERE id=$1 AND user_id=$2",[attemptId,userId,runId,kind])
@@ -81,7 +83,7 @@ export async function recentScheduleAttempts(userId: string): Promise<Record<str
     JOIN schedules s ON s.id=a.schedule_id AND s.user_id=a.user_id
     LEFT JOIN runs r ON r.id=a.run_id AND r.user_id=a.user_id AND a.run_kind='agent'
     LEFT JOIN dag_runs d ON d.id=a.run_id AND d.user_id=a.user_id AND a.run_kind='blueprint'
-    WHERE a.user_id=$1 AND s.enabled AND NOT a.hidden
+    WHERE a.user_id=$1 AND NOT a.hidden
   ) attempts WHERE n<=5 ORDER BY created_at DESC,id DESC`,[userId])
   const result: Record<string,ScheduleAttempt[]> = {}
   for (const row of rows) (result[row.schedule_id] ??= []).push({id:row.id,status:row.status,detail:row.detail,runId:row.run_id,runKind:row.run_kind,trigger:row.trigger_source,createdAt:new Date(row.created_at).toISOString()})

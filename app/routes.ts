@@ -23,6 +23,8 @@ export const routes = route({
   schedulesList: get("/api/controller/schedules"),
   schedulesDelete: post("/api/controller/schedules/delete"),
   schedulesRun: post("/api/controller/schedules/run"),
+  schedulesUpdate: post("/api/controller/schedules/update"),
+  schedulesToggle: post("/api/controller/schedules/toggle"),
   connectorsList: get("/api/controller/connectors"),
   connectorRequest: post("/api/controller/connectors/request"),
   dagBlueprints: get("/api/controller/dag/blueprints"),

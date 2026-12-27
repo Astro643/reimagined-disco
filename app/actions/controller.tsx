@@ -369,6 +369,12 @@ export default createController(routes, {
     async schedulesDelete(context) {
       return serverActions.schedulesDelete(context)
     },
+    async schedulesUpdate(context) {
+      return serverActions.schedulesUpdate(context)
+    },
+    async schedulesToggle(context) {
+      return serverActions.schedulesToggle(context)
+    },
     async runBridge(context) {
       return serverActions.runBridgeTool(context)
     },

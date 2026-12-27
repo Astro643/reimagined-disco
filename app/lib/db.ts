@@ -181,6 +181,7 @@ const DDL = [
     )
   `,
   `CREATE INDEX IF NOT EXISTS schedules_due ON schedules (enabled, next_run_at)`,
+  `ALTER TABLE schedules ADD COLUMN IF NOT EXISTS interval_minutes integer`,
   // Shared slot budgets for billed resources (Steel browser sessions), so every instance enforces
   // the same caps. Rows are leases: last_touch expires them lazily, busy protects a mid-command run.
   `    CREATE TABLE IF NOT EXISTS gate_holders (
@@ -1045,6 +1046,7 @@ export interface ScheduleRow {
   kind: string;
   run_at: string;
   weekday: number | null;
+  interval_minutes: number | null;
   tz: string;
   next_run_at: string | Date;
   last_run_at: string | Date | null;
@@ -1056,23 +1058,26 @@ export async function createSchedule(
   id: string,
   userId: string,
   prompt: string,
-  spec: { kind: string; runAt: string; weekday?: number },
+  spec: { kind: string; runAt: string; weekday?: number; intervalMinutes?: number },
   tz: string,
   nextRunAt: Date,
 ) {
-  await withAccountWrite(userId, client => client.query(`INSERT INTO schedules (id,user_id,prompt,kind,run_at,weekday,tz,next_run_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`, [id,userId,prompt,spec.kind,spec.runAt,spec.weekday ?? null,tz,nextRunAt.toISOString()]))
+  await withAccountWrite(userId, client => client.query(`INSERT INTO schedules (id,user_id,prompt,kind,run_at,weekday,interval_minutes,tz,next_run_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`, [id,userId,prompt,spec.kind,spec.runAt,spec.weekday ?? null,spec.intervalMinutes ?? null,tz,nextRunAt.toISOString()]))
 }
 
+// Returns every schedule including paused ones — the list endpoint needs the
+// enabled flag so paused automations stay visible and resumable.
 export async function listSchedulesFor(userId: string): Promise<ScheduleRow[]> {
   return select(sql`
-    SELECT id, user_id, prompt, kind, run_at, weekday, tz, next_run_at, last_run_at, enabled, created_at
-    FROM schedules WHERE user_id = ${userId} AND enabled ORDER BY next_run_at LIMIT 50
+    SELECT id, user_id, prompt, kind, run_at, weekday, interval_minutes, tz, next_run_at, last_run_at, enabled, created_at
+    FROM schedules WHERE user_id = ${userId} ORDER BY next_run_at LIMIT 50
   `) as Promise<ScheduleRow[]>
 }
 
+// Paused schedules still occupy a slot — the cap is on rows, not active rows.
 export async function countSchedulesFor(userId: string): Promise<number> {
   const rows = await select<{ n: number }>(
-    sql`SELECT count(*)::int AS n FROM schedules WHERE user_id = ${userId} AND enabled`,
+    sql`SELECT count(*)::int AS n FROM schedules WHERE user_id = ${userId}`,
   )
   return rows[0]?.n ?? 0
 }
@@ -1081,10 +1086,47 @@ export async function deleteSchedule(id: string, userId: string) {
   await db.exec(sql`DELETE FROM schedules WHERE id = ${id} AND user_id = ${userId}`)
 }
 
+export interface ScheduleUpdate {
+  prompt?: string;
+  kind?: string;
+  runAt?: string;
+  weekday?: number | null;
+  intervalMinutes?: number | null;
+  tz?: string;
+  nextRunAt?: Date;
+}
+
+// Partial update for the edit endpoint. Only provided fields change; next_run_at
+// is recomputed by the caller when the cadence or timezone moved.
+export async function updateSchedule(id: string, userId: string, fields: ScheduleUpdate) {
+  const sets: string[] = [];
+  const params: unknown[] = [id, userId];
+  const add = (col: string, value: unknown) => { params.push(value); sets.push(`${col} = $${params.length}`); };
+  if (fields.prompt !== undefined) add("prompt", fields.prompt);
+  if (fields.kind !== undefined) add("kind", fields.kind);
+  if (fields.runAt !== undefined) add("run_at", fields.runAt);
+  if (fields.weekday !== undefined) add("weekday", fields.weekday);
+  if (fields.intervalMinutes !== undefined) add("interval_minutes", fields.intervalMinutes);
+  if (fields.tz !== undefined) add("tz", fields.tz);
+  if (fields.nextRunAt !== undefined) add("next_run_at", fields.nextRunAt.toISOString());
+  if (!sets.length) return false;
+  const result = await pool.query(`UPDATE schedules SET ${sets.join(", ")} WHERE id = $1 AND user_id = $2`, params)
+  return (result.rowCount ?? 0) > 0
+}
+
+// Pause/resume. Resuming recomputes next_run_at from now so a long-paused
+// schedule doesn't fire immediately for every missed slot.
+export async function setScheduleEnabled(id: string, userId: string, enabled: boolean, nextRunAt?: Date) {
+  const result = enabled && nextRunAt
+    ? await pool.query(`UPDATE schedules SET enabled = true, next_run_at = $3 WHERE id = $1 AND user_id = $2`, [id, userId, nextRunAt.toISOString()])
+    : await pool.query(`UPDATE schedules SET enabled = $3 WHERE id = $1 AND user_id = $2`, [id, userId, enabled])
+  return (result.rowCount ?? 0) > 0
+}
+
 // Schedules whose fire time has arrived. The caller claims each row before running it.
 export async function dueSchedules(limit = 20): Promise<ScheduleRow[]> {
   return select(sql`
-    SELECT id, user_id, prompt, kind, run_at, weekday, tz, next_run_at, last_run_at, enabled, created_at
+    SELECT id, user_id, prompt, kind, run_at, weekday, interval_minutes, tz, next_run_at, last_run_at, enabled, created_at
     FROM schedules WHERE enabled AND next_run_at <= now() ORDER BY next_run_at LIMIT ${limit}
   `) as Promise<ScheduleRow[]>
 }

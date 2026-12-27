@@ -24,9 +24,10 @@ import { planKind } from "./tier.ts";
 import { beginScheduleAttempt, finishScheduleAttempt, ownedSchedule, claimScheduleAttempt, claimScheduledAttempt, queuedScheduleAttempts, createScheduledAgentRun } from "./workspace-store.ts";
 
 const specOf = (row: ScheduleRow): ScheduleSpec => ({
-  kind: row.kind === "weekly" ? "weekly" : "daily",
-  runAt: row.run_at,
+  kind: (row.kind === "weekly" || row.kind === "weekdays" || row.kind === "interval" ? row.kind : "daily") as ScheduleSpec["kind"],
+  runAt: row.run_at ?? "09:00",
   weekday: row.weekday ?? undefined,
+  intervalMinutes: row.interval_minutes ?? undefined,
 });
 
 async function executeSchedule(row: ScheduleRow, attemptId: string) {

@@ -21,6 +21,8 @@ import {
   countSchedulesFor,
   createRun,
   createSchedule,
+  setScheduleEnabled,
+  updateSchedule,
   decideRunApproval,
   deleteDiscordConnection,
   deleteSchedule,
@@ -51,7 +53,7 @@ import {
   setRunStatus,
   type RunRow, getUserPrefs, saveUserPrefs } from "../lib/db.ts"
 import { MAX_RUN_OUTPUT_BYTES, RunOutputInputError, parseRunOutput } from "../lib/run-output.ts"
-import { nextRunAt, parseSchedule } from "../lib/schedules.ts"
+import { INTERVAL_MAX_MINUTES, INTERVAL_MIN_MINUTES, describeSchedule, looksLikeSchedule, nextRunAt, parseSchedule, type ScheduleSpec } from "../lib/schedules.ts"
 import { BRIDGE_MAX_CALLS, BRIDGE_TOOLS, bridgeEntry, bridgeTokenOk } from "../lib/run-bridge.ts"
 import { taintsRun } from "../lib/tool-rules.ts"
 import type { AgentToolCall } from "../lib/agent-tools.ts"
@@ -318,10 +320,19 @@ export async function agentPreview(context: { request: Request }) {
           kind: parsed.spec.kind,
           run_at: parsed.spec.runAt,
           weekday: parsed.spec.weekday ?? null,
+          interval_minutes: parsed.spec.intervalMinutes ?? null,
           tz,
           next_run_at: next.toISOString(),
         },
       })
+    }
+
+    // It read like a cadence but the parser rejected it — say so instead of silently
+    // running once, which is how "every weekday at 9am" used to become a single run.
+    if (looksLikeSchedule(prompt)) {
+      return Response.json({
+        detail: "That sounds like a schedule, but I couldn't parse the timing. Try 'every day at 9am: …', 'weekdays at 9am: …', 'every 2 hours: …' or 'every friday at 5pm: …'.",
+      }, { status: 400 })
     }
 
     const discordConnected = await hasDiscord(actor)
@@ -1276,17 +1287,28 @@ export async function schedulesList(context: { request: Request }) {
   try {
     const [schedules, attempts] = await Promise.all([listSchedulesFor(actor.id), recentScheduleAttempts(actor.id)])
     return consoleSnapshot(actor, {
-      schedules: schedules.map((s) => ({
-        id: s.id,
-        recent: attempts[s.id] ?? [],
-        prompt: s.prompt,
-        kind: s.kind,
-        run_at: s.run_at,
-        weekday: s.weekday,
-        tz: s.tz,
-        next_run_at: new Date(s.next_run_at).toISOString(),
-        last_run_at: s.last_run_at ? new Date(s.last_run_at).toISOString() : null,
-      })),
+      schedules: schedules.map((s) => {
+        const spec: ScheduleSpec = {
+          kind: (s.kind === "weekly" || s.kind === "weekdays" || s.kind === "interval" ? s.kind : "daily") as ScheduleSpec["kind"],
+          runAt: s.run_at ?? "09:00",
+          weekday: s.weekday ?? undefined,
+          intervalMinutes: s.interval_minutes ?? undefined,
+        }
+        return {
+          id: s.id,
+          recent: attempts[s.id] ?? [],
+          prompt: s.prompt,
+          kind: s.kind,
+          run_at: s.run_at,
+          weekday: s.weekday,
+          interval_minutes: s.interval_minutes,
+          tz: s.tz,
+          enabled: s.enabled,
+          desc: describeSchedule(spec),
+          next_run_at: new Date(s.next_run_at).toISOString(),
+          last_run_at: s.last_run_at ? new Date(s.last_run_at).toISOString() : null,
+        }
+      }),
     })
   } catch (error) {
     console.error("schedules list failed:", error)
@@ -1307,6 +1329,123 @@ export async function schedulesDelete(context: { request: Request }) {
   } catch (error) {
     console.error("schedule delete failed:", error)
     return Response.json({ detail: "Could not delete that schedule right now." }, { status: 503 })
+  }
+}
+
+const SCHEDULE_KINDS = new Set(["daily", "weekly", "weekdays", "interval"])
+
+const specFromRow = (s: { kind: string; run_at: string | null; weekday: number | null; interval_minutes: number | null }): ScheduleSpec => ({
+  kind: (SCHEDULE_KINDS.has(s.kind) ? s.kind : "daily") as ScheduleSpec["kind"],
+  runAt: s.run_at ?? "09:00",
+  weekday: s.weekday ?? undefined,
+  intervalMinutes: s.interval_minutes ?? undefined,
+})
+
+const HHMM = /^([01]\d|2[0-3]):[0-5]\d$/
+
+// Edit an automation: new prompt text and/or a new cadence. `text` reuses the same
+// natural-language parser as creation; explicit spec fields are also accepted.
+// Editing only the prompt leaves the schedule clock untouched.
+export async function schedulesUpdate(context: { request: Request }) {
+  const actor = await actorOrDeny(context.request)
+  if (actor instanceof Response) return actor
+  if (actor === "agent") return Response.json({ detail: "Sign in to edit an automation." }, { status: 403 })
+  const body = await readJson(context.request)
+  const id = String(body.id ?? "")
+  if (!id || id.length > 100) return Response.json({ detail: "an automation id is required" }, { status: 400 })
+  try {
+    const row = await ownedSchedule(actor.id, id)
+    if (!row) return Response.json({ detail: "Automation not found." }, { status: 404 })
+
+    const fields: Parameters<typeof updateSchedule>[2] = {}
+    let nextSpec: ScheduleSpec | null = null
+    let nextTz = row.tz
+
+    const text = typeof body.text === "string" ? body.text.trim() : ""
+    if (text) {
+      const parsed = parseSchedule(text)
+      if (parsed) {
+        fields.prompt = parsed.prompt
+        nextSpec = parsed.spec
+      } else if (looksLikeSchedule(text)) {
+        return Response.json({ detail: "Couldn't parse the timing in that text. Try 'every day at 9am: …', 'weekdays at 9am: …', 'every 2 hours: …' or 'every friday at 5pm: …'." }, { status: 400 })
+      } else {
+        fields.prompt = text // not a cadence — treat as a prompt-only edit
+      }
+    }
+    if (typeof body.prompt === "string" && body.prompt.trim()) fields.prompt = body.prompt.trim()
+
+    // Explicit spec fields override whatever text produced.
+    const kind = typeof body.kind === "string" ? body.kind : undefined
+    const runAt = typeof body.run_at === "string" ? body.run_at : undefined
+    const weekday = body.weekday === null ? null : typeof body.weekday === "number" ? body.weekday : undefined
+    const intervalMinutes = body.interval_minutes === null ? null : typeof body.interval_minutes === "number" ? body.interval_minutes : undefined
+    const tz = typeof body.tz === "string" ? body.tz : undefined
+    if (kind !== undefined || runAt !== undefined || weekday !== undefined || intervalMinutes !== undefined || tz !== undefined) {
+      if (kind !== undefined && !SCHEDULE_KINDS.has(kind)) return Response.json({ detail: "Unknown schedule kind." }, { status: 400 })
+      if (runAt !== undefined && !HHMM.test(runAt)) return Response.json({ detail: "run_at must be HH:MM (24h)." }, { status: 400 })
+      if (weekday !== undefined && weekday !== null && (!Number.isInteger(weekday) || weekday < 0 || weekday > 6)) return Response.json({ detail: "weekday must be 0–6." }, { status: 400 })
+      if (intervalMinutes !== undefined && intervalMinutes !== null && (!Number.isInteger(intervalMinutes) || intervalMinutes < INTERVAL_MIN_MINUTES || intervalMinutes > INTERVAL_MAX_MINUTES)) {
+        return Response.json({ detail: `interval_minutes must be ${INTERVAL_MIN_MINUTES}–${INTERVAL_MAX_MINUTES}.` }, { status: 400 })
+      }
+      const base = nextSpec ?? specFromRow(row)
+      nextSpec = {
+        kind: (kind ?? base.kind) as ScheduleSpec["kind"],
+        runAt: runAt ?? base.runAt,
+        weekday: weekday === undefined ? base.weekday : weekday ?? undefined,
+        intervalMinutes: intervalMinutes === undefined ? base.intervalMinutes : intervalMinutes ?? undefined,
+      }
+      if (kind !== undefined) fields.kind = kind
+      if (runAt !== undefined) fields.runAt = runAt
+      if (weekday !== undefined) fields.weekday = weekday
+      if (intervalMinutes !== undefined) fields.intervalMinutes = intervalMinutes
+    }
+    if (tz !== undefined) {
+      nextTz = validTimeZone(tz)
+      fields.tz = nextTz
+    }
+
+    const cadenceChanged = nextSpec !== null || fields.tz !== undefined
+    if (cadenceChanged && nextSpec) {
+      fields.nextRunAt = nextRunAt(nextSpec, nextTz)
+      if (nextSpec.kind !== undefined || body.text) {
+        fields.kind = nextSpec.kind
+        fields.runAt = nextSpec.runAt
+        fields.weekday = nextSpec.weekday ?? null
+        fields.intervalMinutes = nextSpec.intervalMinutes ?? null
+      }
+    }
+    if (!Object.keys(fields).length) return Response.json({ detail: "Nothing to update." }, { status: 400 })
+
+    const ok = await updateSchedule(id, actor.id, fields)
+    if (!ok) return Response.json({ detail: "Automation not found." }, { status: 404 })
+    const spec = nextSpec ?? specFromRow(row)
+    return Response.json({ ok: true, desc: describeSchedule(spec), next_run_at: fields.nextRunAt ? fields.nextRunAt.toISOString() : new Date(row.next_run_at).toISOString() })
+  } catch (error) {
+    console.error("schedule update failed:", error)
+    return Response.json({ detail: "Could not update that automation. Try again." }, { status: 503 })
+  }
+}
+
+// Pause (enabled=false) or resume. Resuming recomputes the next fire from now so a
+// long-paused automation doesn't immediately replay every slot it missed.
+export async function schedulesToggle(context: { request: Request }) {
+  const actor = await actorOrDeny(context.request)
+  if (actor instanceof Response) return actor
+  if (actor === "agent") return Response.json({ detail: "Sign in to manage an automation." }, { status: 403 })
+  const body = await readJson(context.request)
+  const id = String(body.id ?? "")
+  if (!id || id.length > 100 || typeof body.enabled !== "boolean") return Response.json({ detail: "an automation id and enabled flag are required" }, { status: 400 })
+  try {
+    const row = await ownedSchedule(actor.id, id)
+    if (!row) return Response.json({ detail: "Automation not found." }, { status: 404 })
+    const next = body.enabled ? nextRunAt(specFromRow(row), row.tz) : undefined
+    const ok = await setScheduleEnabled(id, actor.id, body.enabled, next)
+    if (!ok) return Response.json({ detail: "Automation not found." }, { status: 404 })
+    return Response.json({ ok: true, enabled: body.enabled, next_run_at: next ? next.toISOString() : null })
+  } catch (error) {
+    console.error("schedule toggle failed:", error)
+    return Response.json({ detail: "Could not update that automation. Try again." }, { status: 503 })
   }
 }
 
