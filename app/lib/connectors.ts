@@ -37,6 +37,25 @@ export interface ConnectorRow {
   available: boolean
 }
 
+// Finds a catalog entry for a free-typed request: exact slug, exact name, or the same text with
+// spaces/punctuation removed ("Google Calendar" → googlecalendar). Returns the catalog row so the
+// caller gets slug + noAuth without a second lookup. Pure so it can be tested.
+export function matchToolkit<T extends { slug: string; name: string }>(
+  catalog: readonly T[],
+  query: string,
+): T | null {
+  const q = query.trim().toLowerCase()
+  if (!q) return null
+  const squashed = q.replace(/[^a-z0-9]+/g, "")
+  return (
+    catalog.find((entry) => entry.slug === q) ??
+    catalog.find((entry) => entry.name.toLowerCase() === q) ??
+    catalog.find((entry) => entry.slug === squashed) ??
+    catalog.find((entry) => entry.name.toLowerCase().replace(/[^a-z0-9]+/g, "") === squashed) ??
+    null
+  )
+}
+
 // Pure so it can be tested: common apps come first in curated order, then the rest of the catalog alphabetically.
 export function pickConnectors(opts: {
   catalog: readonly { slug: string; name: string; noAuth?: boolean }[] | null

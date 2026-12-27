@@ -6,12 +6,12 @@ import { escapeHtml, mailConfigured, mailLayout, sendMail } from "../lib/mail.ts
 import { effectivePlan, planKind } from "../lib/tier.ts"
 import { creditBalances, debitCredits, estimatePlanCents, recentDebits } from "../lib/credits.ts"
 import { cleanMessages, validChatId } from "../lib/chat-history.ts"
-import { ping } from "../lib/store.ts"
+import { kvGet, kvTryIncrement, ping } from "../lib/store.ts"
 import { generateAgentPlan, MAX_PLAN_FILES, parseAgentPlanInput, parseToolsOff, safeUploadName, type AgentBlueprintPlan, type AgentPlan, type PlanFile } from "../lib/agent.ts"
 import { announceLink, discordConfigured, fetchBotGuild, inviteUrl, normalizeCode } from "../lib/discord.ts"
 import { PREMIUM_TOOLS } from "../lib/agent-tools.ts"
-import { appsForPlanning, composioEnabled, composioScope } from "../lib/composio-config.ts"
-import { pickConnectors } from "../lib/connectors.ts"
+import { appsForPlanning, composioEnabled } from "../lib/composio-config.ts"
+import { matchToolkit, pickConnectors } from "../lib/connectors.ts"
 import { uploadLimitBytes } from "../lib/upload-limits.ts"
 import { knowledgeFacts } from "../lib/knowledge.ts"
 import { modalGenerateJson, modalLlmEnabled } from "../lib/modal-llm.ts"
@@ -468,7 +468,9 @@ export async function connectorsList(context: { request: Request }) {
   }
   try {
     const composio = await import("../lib/composio.ts")
-    const scope = composioScope(kind)
+    // Effective scope: the plan list plus apps this person was granted through a connector request,
+    // so granted apps show as connectable/connected here just like plan apps.
+    const scope = await composio.effectiveScope(actor.id, kind)
     // Load the full catalog for search; the common apps stay at the top and the rest are sorted by name.
     const catalog = await composio.toolkitCatalog().catch(() => [])
     const connections = await composio.listConnections(actor.id, scope).catch(() => [])
@@ -477,7 +479,14 @@ export async function connectorsList(context: { request: Request }) {
       scope,
       connected: new Set(connections.map((connection) => connection.toolkit.toLowerCase())),
     })
-    return consoleSnapshot(actor, { enabled: true, canRequest: kind === "trial", items })
+    // Free accounts may request a handful of connectors for the life of the account; Trial is unlimited.
+    const requestUsed = kind === "free" ? Number(await kvGet(`connector_requests:${actor.id}`).catch(() => 0) ?? 0) : 0
+    return consoleSnapshot(actor, {
+      enabled: true,
+      canRequest: kind === "trial" || requestUsed < FREE_CONNECTOR_REQUEST_LIMIT,
+      requestLeft: kind === "trial" ? null : Math.max(0, FREE_CONNECTOR_REQUEST_LIMIT - requestUsed),
+      items,
+    })
   } catch (error) {
     console.error("connectors list failed:", error)
     return consoleSnapshot(actor, { enabled: false, canRequest: false, items: [] })
@@ -487,8 +496,12 @@ export async function connectorsList(context: { request: Request }) {
 export async function connectorRequest(context: { request: Request }) {
   const actor = await actorOrDeny(context.request)
   if (actor instanceof Response) return actor
-  if (actor === "agent" || planKindOf(actor) !== "trial") {
-    return Response.json({ detail: "Only Trial accounts can request connectors." }, { status: 403 })
+  if (actor === "agent") {
+    return Response.json({ detail: "Only account holders can request connectors." }, { status: 403 })
+  }
+  const kind = planKindOf(actor)
+  if (kind !== "trial" && kind !== "free") {
+    return Response.json({ detail: "Only account holders can request connectors." }, { status: 403 })
   }
 
   const body = await readJson(context.request)
@@ -510,6 +523,40 @@ export async function connectorRequest(context: { request: Request }) {
   }
   connectorRequestByUser.hit(userKey)
   connectorRequestByIp.hit(ipKey)
+
+  // Free accounts get a handful of connector requests for the life of the account; Trial is
+  // unlimited. The counter is consumed by the request itself, whatever it resolves to.
+  if (kind === "free") {
+    const allowed = await kvTryIncrement(`connector_requests:${actor.id}`, FREE_CONNECTOR_REQUEST_LIMIT, CONNECTOR_REQUEST_COUNTER_TTL).catch(() => true)
+    if (!allowed) {
+      return Response.json({ detail: `Free accounts can request ${FREE_CONNECTOR_REQUEST_LIMIT} connectors. Upgrade to Trial for more.` }, { status: 403 })
+    }
+  }
+
+  // A name that matches Composio's catalog connects right away: the app is granted to this person
+  // (widening their effective scope so runs can actually use it) and they are sent to the provider's
+  // own sign-in. No-auth apps need no sign-in at all. Anything else falls through to the email below.
+  if (composioEnabled()) {
+    try {
+      const composio = await import("../lib/composio.ts")
+      const match = matchToolkit(await composio.toolkitCatalog(), name)
+      if (match) {
+        const connections = await composio.listConnections(actor.id).catch(() => [])
+        if (connections.some((connection) => connection.toolkit === match.slug)) {
+          return Response.json({ ok: true, connected: true, name: match.name })
+        }
+        const scope = await composio.effectiveScope(actor.id, kind)
+        if (!scope?.includes(match.slug)) await composio.grantToolkit(actor.id, match.slug)
+        if (match.noAuth) return Response.json({ ok: true, noAuth: true, name: match.name })
+        const base = (process.env.BETTER_AUTH_URL ?? new URL(context.request.url).origin).replace(/\/+$/, "")
+        const redirect = await composio.startConnection(actor.id, match.slug, `${base}/settings?apps=1`, kind)
+        return Response.json({ ok: true, redirect, name: match.name })
+      }
+    } catch (error) {
+      console.error("connector instant-connect failed:", error)
+      // A Composio hiccup must not lose the request — fall through to the email below.
+    }
+  }
 
   const sent = await sendMail({
     to: process.env.CONNECTOR_REQUEST_EMAIL?.trim() || "JohnTheGuest12345@proton.me",
@@ -1015,6 +1062,10 @@ const connectorRequestByUser = windowLimiter(60 * 60_000)
 const connectorRequestByIp = windowLimiter(60 * 60_000)
 const CONNECTOR_REQUEST_USER_LIMIT = 3
 const CONNECTOR_REQUEST_IP_LIMIT = 10
+// Free accounts may request this many connectors over the account's lifetime (the counter never
+// expires — 100 years is "forever" for a goal_kv row). Trial is unlimited.
+const FREE_CONNECTOR_REQUEST_LIMIT = 5
+const CONNECTOR_REQUEST_COUNTER_TTL = 60 * 60 * 24 * 365 * 100
 
 function chatAllowed(key: string) {
   if (chatLimiter.count(key) >= CHAT_LIMIT) return false

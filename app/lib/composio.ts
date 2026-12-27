@@ -14,6 +14,7 @@ import { Composio } from "@composio/core"
 import type { AgentToolResult } from "./agent-tools.ts"
 import { composioScope, composioUserId, type ComposioActor } from "./composio-config.ts"
 import { COMPOSIO_SLUG, optionalString, requiredString } from "./tool-rules.ts"
+import { kvGet, kvSet } from "./store.ts"
 
 export { composioEnabled, composioScope, composioUserId, type ComposioActor } from "./composio-config.ts"
 
@@ -60,6 +61,41 @@ export async function listConnections(userId: string, toolkits?: readonly string
 
 export async function connectedToolkits(userId: string, toolkits?: readonly string[] | null): Promise<string[]> {
   return [...new Set((await listConnections(userId, toolkits)).map((connection) => connection.toolkit))]
+}
+
+// Per-person connector grants: apps a person asked for through the request flow. A grant widens that
+// person's effective scope so the connected app is actually usable — connecting alone would still fail
+// the scope check in executeTool. Stored in goal_kv with no expiry: a lifetime permission, separate from
+// the connection itself (disconnecting does not revoke the grant, reconnecting needs no new request).
+const GRANT_CACHE_MS = 30_000
+const grantCache = new Map<string, { at: number; slugs: Set<string> }>()
+const grantKey = (userId: string) => `connector_grants:${userId}`
+
+export async function grantedToolkits(userId: string): Promise<Set<string>> {
+  const cached = grantCache.get(userId)
+  if (cached && Date.now() - cached.at < GRANT_CACHE_MS) return cached.slugs
+  const raw = await kvGet<string[]>(grantKey(userId)).catch(() => null)
+  const slugs = new Set((Array.isArray(raw) ? raw : []).map((slug) => String(slug).toLowerCase()))
+  grantCache.set(userId, { at: Date.now(), slugs })
+  return slugs
+}
+
+export async function grantToolkit(userId: string, slug: string): Promise<void> {
+  const clean = slug.trim().toLowerCase()
+  if (!/^[a-z0-9_]{2,50}$/.test(clean)) return
+  const slugs = await grantedToolkits(userId)
+  if (slugs.has(clean)) return
+  slugs.add(clean)
+  grantCache.set(userId, { at: Date.now(), slugs })
+  await kvSet(grantKey(userId), [...slugs]).catch((error) => console.error("connector grant failed:", error))
+}
+
+// The scope a person actually gets: their plan's list plus anything they were granted through a
+// connector request. null stays null — the operator's open catalog ignores grants entirely.
+export async function effectiveScope(userId: string, actor: ComposioActor): Promise<string[] | null> {
+  const base = composioScope(actor)
+  if (base === null) return null
+  return [...new Set([...base, ...await grantedToolkits(userId)])]
 }
 
 // Apps the agent may actually use: real connections plus no-auth toolkits in scope (they need no
@@ -117,7 +153,7 @@ const authConfigCache = new Map<string, string>()
 // `callbackUrl` with ?status=success or ?status=failed.
 export async function startConnection(userId: string, toolkit: string, callbackUrl: string, actor: ComposioActor): Promise<string> {
   const raw = toolkit.trim()
-  const scope = composioScope(actor)
+  const scope = await effectiveScope(userId, actor)
   let slug: string
   if (scope === null) {
     // Full catalog: accept a slug or the app's display name (the Settings picker submits names).
@@ -178,7 +214,7 @@ export async function deleteAllConnections(userId: string): Promise<number> {
 // What the Settings page shows. Full-catalog plans get only their real connections (the picker gets
 // the catalog separately); list-scoped plans get one row per app they may connect, connected or not.
 export async function appStatus(userId: string, actor: ComposioActor): Promise<{ toolkit: string; connectionId: string | null; noAuth?: boolean }[]> {
-  const scope = composioScope(actor)
+  const scope = await effectiveScope(userId, actor)
   const connections = await listConnections(userId, scope ?? undefined)
   if (scope === null) {
     return connections.map((connection) => ({ toolkit: connection.toolkit, connectionId: connection.id }))
@@ -195,7 +231,7 @@ export async function searchTools(userId: string, args: Record<string, unknown>,
   try {
     const query = requiredString(args, "query", 200)
     const wanted = optionalString(args, "toolkit", 40)?.toLowerCase()
-    const scope = composioScope(actor)
+    const scope = await effectiveScope(userId, actor)
     const connected = await usableToolkits(userId, scope)
     if (!connected.length) {
       return { ok: false, output: "No apps are connected. The person can connect them in Settings → Connectors." }
@@ -227,9 +263,9 @@ export async function executeTool(userId: string, args: Record<string, unknown>,
     // Which app owns this tool is Composio's answer, never the slug's spelling or the model's claim.
     const tool = await composio.tools.getRawComposioToolBySlug(slug)
     const toolkit = String(tool.toolkit?.slug ?? "").toLowerCase()
-    // The app is still Composio's own record of the slug; the plan's scope decides which of those
-    // toolkits this person may actually use.
-    const scope = composioScope(actor)
+    // The app is still Composio's own record of the slug; the person's effective scope
+    // (plan list plus granted apps) decides which of those toolkits they may actually use.
+    const scope = await effectiveScope(userId, actor)
     if (scope !== null && !scope.includes(toolkit)) {
       return { ok: false, output: `Tools from "${toolkit || "that app"}" are not available on your plan.` }
     }

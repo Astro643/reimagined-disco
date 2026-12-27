@@ -141,7 +141,7 @@ export const Console = clientEntry(import.meta.url, function Console(handle: Han
   let plusBtn: HTMLButtonElement | undefined
 
   let menuView: "main" | "connectors" | "skills" = "main"
-  let connectors: { state: "idle" | "loading" | "ready" | "error"; enabled: boolean; canRequest: boolean; items: ConnectorItem[] } = {
+  let connectors: { state: "idle" | "loading" | "ready" | "error"; enabled: boolean; canRequest: boolean; requestLeft?: number | null; items: ConnectorItem[] } = {
     state: "idle",
     enabled: true,
     canRequest: false,
@@ -414,10 +414,10 @@ export const Console = clientEntry(import.meta.url, function Console(handle: Han
     const stamp = consoleCache.ticket()
     if (!connectors.items.length) { connectors = { ...connectors, state: "loading" }; refresh() }
     try {
-      const r = await api<{ enabled?: boolean; canRequest?: boolean; items?: ConnectorItem[] }>("/api/controller/connectors", { signal: handle.signal })
+      const r = await api<{ enabled?: boolean; canRequest?: boolean; requestLeft?: number | null; items?: ConnectorItem[] }>("/api/controller/connectors", { signal: handle.signal })
       if (!consoleCache.current(stamp) || handle.signal.aborted) return
       connectors = r.ok
-        ? { state: "ready", enabled: r.data.enabled !== false, canRequest: r.data.canRequest === true, items: r.data.items ?? [] }
+        ? { state: "ready", enabled: r.data.enabled !== false, canRequest: r.data.canRequest === true, requestLeft: r.data.requestLeft ?? null, items: r.data.items ?? [] }
         : { ...connectors, state: connectors.items.length ? "ready" : "error" }
     } catch {
       if (consoleCache.current(stamp)) connectors = { ...connectors, state: connectors.items.length ? "ready" : "error" }
@@ -445,7 +445,7 @@ export const Console = clientEntry(import.meta.url, function Console(handle: Han
     connectorRequestIsError = false
     refresh()
     try {
-      const result = await api("/api/controller/connectors/request", {
+      const result = await api<{ redirect?: string; connected?: boolean; noAuth?: boolean; name?: string }>("/api/controller/connectors/request", {
         method: "POST",
         body: { name },
         signal: handle.signal,
@@ -453,9 +453,18 @@ export const Console = clientEntry(import.meta.url, function Console(handle: Han
       if (!result.ok) {
         connectorRequestMessage = reason(result, "Could not send the connector request.")
         connectorRequestIsError = true
+      } else if (result.data.redirect) {
+        // The app exists in Composio's catalog: leave for the provider's own sign-in page.
+        window.location.assign(result.data.redirect)
+        return
       } else {
         requestedConnectors.add(key)
-        connectorRequestMessage = `Request sent for ${name}.`
+        connectorRequestMessage = result.data.connected
+          ? `${result.data.name ?? name} is already connected.`
+          : result.data.noAuth
+            ? `${result.data.name ?? name} is ready to use — no sign-in needed.`
+            : `Request sent for ${name}.`
+        void loadConnectors()
       }
     } catch {
       connectorRequestMessage = "Network error. Please try again."

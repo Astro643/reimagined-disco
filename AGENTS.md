@@ -124,6 +124,13 @@ Single Remix 3.5.0 app: marketing site + Console (Search, Computer, Automations,
   slug filter, `startConnection` validates against the scope (catalog lookup when open), `searchTools`/`executeTool` take
   the actor and reject out-of-scope toolkits, `appStatus` returns connection rows for open plans and per-app rows for
   scoped ones. `lib/composio-config.ts` is separate from `lib/composio.ts` so importing it never loads the SDK.
+  Per-person grants widen the plan list: `POST /api/controller/connectors/request` resolves the name against
+  `toolkitCatalog()` (`matchToolkit` in `lib/connectors.ts`); a catalog hit grants the slug (`connector_grants:<userId>`
+  in goal_kv, lifetime) and returns the Composio sign-in redirect (no-auth apps need none), while a miss emails
+  `CONNECTOR_REQUEST_EMAIL` as a demand signal. Everywhere scope is enforced (`startConnection`, `appStatus`,
+  `searchTools`, `executeTool`, `planningApps`) uses `effectiveScope(userId, actor)` = plan list ∪ grants, so a granted
+  app is connectable AND usable; Settings shows granted apps as extra rows so they can be disconnected. Free accounts
+  get `FREE_CONNECTOR_REQUEST_LIMIT` (5) lifetime requests counted in `connector_requests:<userId>`; Trial is unlimited.
   Rules to keep true: the model never chooses whose account is used (always the run owner's ACTIVE connection, looked up
   server-side, passed as `connectedAccountId`); a tool's app is Composio's own record of the slug, checked against the
   plan's scope, not the slug's spelling; arguments are capped at 8000 characters; output is clipped to 6000.
@@ -179,7 +186,7 @@ Single Remix 3.5.0 app: marketing site + Console (Search, Computer, Automations,
 ## Env vars (see .env.example)
 
 `DATABASE_URL` (Prisma Postgres pooled string), `DB_POOL_MAX` (optional), `BETTER_AUTH_SECRET`, `BETTER_AUTH_URL`, `BETTER_AUTH_API_KEY` (optional, infra dashboard), `MAILEROO_API_KEY`, `MAILEROO_FROM`, `MODAL_LLM_URL` (required), `MODAL_LLM_TIMEOUT_MS`, `MODAL_LLM_JSON_MODE`, `MODAL_TOKEN_ID`, `MODAL_TOKEN_SECRET`, `STEEL_API_KEY`,
-`DISCORD_TOKEN`, `DISCORD_APP_ID`, `DISCORD_APP_PUBLIC_KEY`, optional `DISCORD_GUILD_ID` (bearer API key only), optional `AGENT_API_KEY`, optional `CONNECTOR_REQUEST_EMAIL` (where Trial "request a connector" emails go; unset = built-in inbox), optional `COMPOSIO_API_KEY` (turns on connected apps; unset = the feature is invisible) + `COMPOSIO_TOOLKITS` (Trial scope: unset or `*` = curated 25 connectors; a comma list can narrow but not expand access) + `COMPOSIO_FREE_TOOLKITS` (Free scope: comma slugs, default gmail,googlecalendar,googledrive,notion; `""` = no free access), `EXA_API_KEY` (Trial/operator web search) + `PARALLEL_API_KEY` (Free web search; each plan uses the other key when its own is unset), `PORT`, `NODE_ENV`.
+`DISCORD_TOKEN`, `DISCORD_APP_ID`, `DISCORD_APP_PUBLIC_KEY`, optional `DISCORD_GUILD_ID` (bearer API key only), optional `AGENT_API_KEY`, optional `CONNECTOR_REQUEST_EMAIL` (where connector-request emails for apps outside Composio's catalog go; unset = built-in inbox), optional `COMPOSIO_API_KEY` (turns on connected apps; unset = the feature is invisible) + `COMPOSIO_TOOLKITS` (Trial scope: unset or `*` = curated 25 connectors; a comma list can narrow but not expand access) + `COMPOSIO_FREE_TOOLKITS` (Free scope: comma slugs, default gmail,googlecalendar,googledrive,notion; `""` = no free access), `EXA_API_KEY` (Trial/operator web search) + `PARALLEL_API_KEY` (Free web search; each plan uses the other key when its own is unset), `PORT`, `NODE_ENV`.
 
 Deploy: `render.yaml` (Render web service, `npm ci` / `npm start`; health check is `/healthz`, which does
 not query the database because Prisma Postgres bills per query).

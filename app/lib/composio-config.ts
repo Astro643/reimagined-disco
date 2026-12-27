@@ -78,9 +78,11 @@ export const composioUserId = (userId: string) => `controller_${userId}`
 // the tools check again before they run.
 export async function appsForPlanning(userId: string, actor: ComposioActor): Promise<{ usable: string[]; connectable: string[] } | undefined> {
   if (!composioEnabled() || actor === "operator") return undefined
-  const scope = composioScope(actor)
   try {
-    return await (await import("./composio.ts")).planningApps(userId, scope)
+    const composio = await import("./composio.ts")
+    // Effective scope, not the bare plan list: apps the person was granted through a connector
+    // request are usable too, and the planner should know about them.
+    return await composio.planningApps(userId, await composio.effectiveScope(userId, actor))
   } catch {
     return { usable: [], connectable: [] }
   }

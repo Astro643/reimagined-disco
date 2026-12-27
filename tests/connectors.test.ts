@@ -1,7 +1,7 @@
 import * as assert from "remix/assert"
 import { describe, it } from "remix/test"
 
-import { COMMON_CONNECTORS, pickConnectors } from "../app/lib/connectors.ts"
+import { COMMON_CONNECTORS, matchToolkit, pickConnectors } from "../app/lib/connectors.ts"
 import { TRIAL_TOOLKITS } from "../app/lib/composio-config.ts"
 
 describe("pickConnectors", () => {
@@ -45,5 +45,38 @@ describe("pickConnectors", () => {
 
   it("matches the Trial connector allowlist exactly", () => {
     assert.deepEqual(COMMON_CONNECTORS.map((app) => app.slug), TRIAL_TOOLKITS)
+  })
+})
+
+describe("matchToolkit", () => {
+  const catalog = [
+    { slug: "gmail", name: "Gmail" },
+    { slug: "googlecalendar", name: "Google Calendar" },
+    { slug: "one_drive", name: "OneDrive", noAuth: false },
+    { slug: "figma", name: "Figma", noAuth: true },
+  ]
+
+  it("matches by exact slug or exact name, case-insensitively", () => {
+    assert.equal(matchToolkit(catalog, "gmail")?.slug, "gmail")
+    assert.equal(matchToolkit(catalog, "GMAIL")?.slug, "gmail")
+    assert.equal(matchToolkit(catalog, "Google Calendar")?.slug, "googlecalendar")
+    assert.equal(matchToolkit(catalog, "  gmail  ")?.slug, "gmail")
+  })
+
+  it("matches names with spaces and punctuation removed", () => {
+    assert.equal(matchToolkit(catalog, "google calendar")?.slug, "googlecalendar")
+    assert.equal(matchToolkit(catalog, "Google-Calendar!")?.slug, "googlecalendar")
+    assert.equal(matchToolkit(catalog, "one drive")?.slug, "one_drive")
+  })
+
+  it("returns the catalog row so callers get slug and noAuth", () => {
+    assert.equal(matchToolkit(catalog, "figma")?.noAuth, true)
+    assert.equal(matchToolkit(catalog, "gmail")?.noAuth, undefined)
+  })
+
+  it("returns null for unknown or empty queries", () => {
+    assert.equal(matchToolkit(catalog, "my obscure internal tool"), null)
+    assert.equal(matchToolkit(catalog, "   "), null)
+    assert.equal(matchToolkit(catalog, "mail"), null) // substring is not a match
   })
 })
