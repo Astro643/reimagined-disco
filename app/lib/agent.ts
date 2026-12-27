@@ -291,7 +291,7 @@ async function generateValidated<T>(
   return parsed;
 }
 
-const NO_DISCORD_NOTE = `\n\nNo Discord server is connected for this user, so never plan discord_* tools. If the request needs Discord, return an answer telling them to open the Cowork tab, run /link in their server and enter the code it gives them.`;
+const NO_DISCORD_NOTE = `\n\nNo Discord server is connected for this user, so never plan discord_* tools. If the request needs Discord, return an answer telling them to open the Console home screen, run /link in their server and enter the code it gives them.`;
 
 // Which connectors the person can use through Composio, and which they could still switch on.
 // undefined: not on offer (the tools are not even described).

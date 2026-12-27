@@ -50,10 +50,10 @@ export function DocsPage() {
         </p>
         <p>To limit abuse, no more than three accounts may be created from the same network in any 24-hour period.</p>
         <p>If you need help, ask in Chat. It can answer questions about Controller and your setup.</p>
-        <p>Setup briefly caches recent session summaries, automations and connection lists in IndexedDB on this device.
+        <p>If you choose Accept all, recent session summaries, automations and connection lists are saved on this device for up to 24 hours.
           The Console rechecks the server when it opens. This is a display cache, not offline execution; actions,
           permissions, credit balances and live run status still require the server. The cache is scoped to your
-          account and login session, expires after two minutes, and is cleared on sign-out. Artifact galleries
+          account and login session and is cleared on sign-out. Artifact galleries
           and workspace search results are not persisted. If storage is unavailable, the Console continues without it.</p>
         <p>
           You can try Chat without an account: the Console opens as soon as you visit, asks you to accept or reject
