@@ -632,7 +632,7 @@ async function runAgent(runId: string) {
             plan: fullAccess() ? "full" : "free",
             apps,
             memory: { todos: state.todos ?? null, scratchpad: state.scratchpad ?? "" },
-            delegate: true,
+            delegate: fullAccess(),
             off: plan.off,
             files: plan.files,
             credits,
@@ -671,7 +671,7 @@ async function runAgent(runId: string) {
             label: `Subagent: ${turn.instruction.slice(0, 80)}`,
             arguments: { task: subagentDelegateBrief(plan.prompt, turn.instruction) },
           }
-          if (await subagentQuota()) {
+          if (fullAccess() && (await subagentQuota())) {
             state.subagentsUsed = (state.subagentsUsed ?? 0) + 1
             state.current = { call: helper, phase: "running" }
             await saveRunState(runId, state)
@@ -687,7 +687,7 @@ async function runAgent(runId: string) {
           } else {
             pushDelegateExchange(state, turn.instruction, helper, {
               ok: false,
-              output: "Subagents are not available for this run (helper quota or the subagents toggle). Do the research yourself with the read-only tools.",
+              output: "Subagents are not available for this run (plan, helper quota or the subagents toggle). Do the research yourself with the read-only tools.",
             })
             await saveRunState(runId, state)
           }

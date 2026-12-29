@@ -58,9 +58,10 @@ Single Remix 3.5.0 app: marketing site + Console (Search, Computer, Automations,
   run inside the daily cap. Max 20 per user; bearer-key actor cannot schedule. `schedules` is in
   `deleteAccountData`/`exportPersonalData`. `schedule_attempts` records queued/planning/started/skipped/failed launches; run creation and linkage commit together before dispatch. Queued work is recovered by the sweep; unknown planning starts are not blindly retried. Manual POST `/api/controller/schedules/run` requires an owner-bound schedule and idempotency request ID, uses the same pipeline, and never changes cadence. Keep deduplication receipts for 30 days even when hiding finished history.
 - Workspace history search: GET `/api/controller/workspace/search?q=&cursor=` queries owner-scoped chats, agent runs, generated outputs (including parent ownership), and blueprint runs. Parameterized literal substring matching, 30-row descending keyset pages preserving microseconds, no persisted search cache. Responses carry the authenticated Console cache scope and client requests reject mismatches. UI lives in the Search workspace view; Automations is a minimal list with optional creation composer and latest-five outcomes.
-- Subagents: chosen by the MODEL, never the runner. On every plan the
+- Subagents: chosen by the MODEL, never the runner. On full-access plans (trial/operator) the
   turn prompt advertises a `{"type":"delegate","instruction":string}` turn (`DELEGATE_NOTE` in
-  `agent.ts`): the model writes a self-contained research brief and the runner hands it to a nested
+  `agent.ts`, gated by `delegate: fullAccess()` in runner.ts — Free runs never see it and a stray
+  delegate turn is refused in-band): the model writes a self-contained research brief and the runner hands it to a nested
   helper loop (`app/lib/subagent.ts` `subagentDelegateBrief` + `runSubagentJob` in runner.ts) that
   returns one summary as the step's result. Per-run (`SUBAGENT_MAX_PER_RUN`=2) and
   per-day (`TRIAL_SUBAGENTS_PER_DAY`=20) caps are enforced runner-side — the daily counter is one
