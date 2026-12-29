@@ -81,13 +81,15 @@ export function DocsPage() {
             persists between tasks, and the box holds no secrets.
           </li>
           <li>
-            <b>Automations.</b> Tasks that run on a daily or weekly schedule. See Scheduled runs below.
+            <b>Automations.</b> Tasks that run on a schedule — daily, on weekdays, weekly, every few hours or at set
+            times — that you can pause, edit, run on demand and review in history. See Scheduled runs below.
           </li>
           <li>
             <b>Artifacts.</b> Generated files from your whole account, available on every device, with filename search, newest/oldest sorting and paginated results. Attached uploads are not included.
           </li>
           <li>
-            <b>Connectors.</b> A searchable catalogue of apps you can connect, with the popular ones first.
+            <b>Connectors.</b> A searchable catalogue of every app that can actually be connected (around 200), with
+            Request buttons for apps outside your plan — supported requests go straight to that app's sign-in.
           </li>
           <li>
             <b>Sessions.</b> Saved conversations and every run are listed under Sessions in the bottom dock. Search them, reopen one, rename it or
@@ -113,15 +115,17 @@ export function DocsPage() {
         <h2 id="plans">Plans</h2>
         <ul>
           <li>
-            <b>Trial.</b> Full access for 30 days: deep research, browser automation, up to 25 supported connected apps (with
-            requests for others available in the Console), a longer shell timeout and an open sandbox network. It can be
+            <b>Trial.</b> Full access for 30 days: deep research, browser automation, subagents, a curated set of 25
+            connected apps plus unlimited connector requests — any app our provider supports can be connected on
+            demand — a longer shell timeout and an open sandbox network. It can be
             claimed once per account. When it ends, your plan resets and you choose again.
           </li>
           <li>
             <b>Free.</b> The core tools: Discord actions, web search, HTTP requests,
-            connected apps (Gmail, Google Calendar, Google Drive and Notion), and Code in an isolated sandbox. Shell
+            connected apps (Gmail, Google Calendar, Google Drive and Notion) plus a limited number of connector
+            requests over the account's lifetime, and Code in an isolated sandbox. Shell
             commands are limited to 30 seconds, and the sandbox can only reach package registries and code hosts (npm,
-            PyPI, GitHub, Debian and Ubuntu mirrors). No browser automation or deep-research reports. Usage is metered
+            PyPI, GitHub, Debian and Ubuntu mirrors). No browser automation, deep-research reports or subagents. Usage is metered
             in AI credits (see below).
           </li>
         </ul>
@@ -211,24 +215,38 @@ export function DocsPage() {
 
         <h2 id="connected-apps">Connected apps</h2>
         <p>
-          In Settings you can connect supported accounts, and the agent can read and act in them during a run using
-          your own connection. Trial supports up to 25 allowed apps. Free includes Gmail, Google Calendar, Google Drive,
-          and Notion by default. Deployment settings can restrict availability; check Connectors for your plan's options.
+          In Settings and the Console's Connectors view you can connect supported accounts, and the agent can read
+          and act in them during a run using your own connection. Trial includes a curated set of 25 apps; Free
+          includes Gmail, Google Calendar, Google Drive and Notion. Both plans can request additional connectors:
+          search the catalogue and press Request — if our connector provider supports the app, you are sent straight
+          to its own sign-in page, and once connected your runs can use it like any other app. Apps that need their
+          own API keys cannot be connected this way and do not appear in the catalogue. Free accounts can make a
+          limited number of requests over the account's lifetime; Trial is unlimited. Deployment settings can
+          restrict availability; check Connectors for your plan's options.
         </p>
         <p>
           Runs act in your connected apps without pausing to ask, so word anything that writes (sending email, creating
-          events, editing documents) precisely. Connect and disconnect apps any time in Settings.
+          events, editing documents) precisely. Connect and disconnect apps any time in Settings — disconnecting
+          removes the sign-in but keeps the request grant, so reconnecting needs no new request.
         </p>
 
         <p>Search workspace finds saved conversation titles and messages, run results, and generated filenames and file contents across your account, not just the recent Sessions list. Results open the original session or file. It does not search unsaved guest history or expired records.</p>
 
         <h2 id="schedules">Scheduled runs</h2>
         <p>
-          Type a cadence into the goal box — "every day at 9am: check the #announcements channel for questions" or
-          "every friday at 5pm: email me a summary of this week's signups" — and the Console saves it as a schedule
-          instead of running once. Controller checks schedules automatically, and runs that start appear in task history.
-          A due schedule may not start work if no eligible plan is active, planning produces no executable action, or
-          required references cannot be resolved. Plan limits still apply. You can have up to 20 schedules and manage them in the Console.
+          Type a cadence into the goal box — "every day at 9am: check the #announcements channel for questions",
+          "weekdays at 8am: …", "every friday at 5pm: …", "every 2 hours: …" or "every 30 minutes: …" — and the
+          Console saves it as a schedule instead of running once. Controller checks schedules automatically, and
+          runs that start appear in task history. A due schedule may not start work if no eligible plan is active,
+          planning produces no executable action, or required references cannot be resolved. Plan limits still
+          apply. You can have up to 20 schedules and manage them in the Console.
+        </p>
+        <p>
+          Each automation shows its next run and can be paused and resumed, edited in place (prompt, cadence, time or
+          time zone) and run immediately without changing its schedule. If a phrase sounds like a schedule but cannot
+          be parsed, the Console tells you instead of running the task once. A paused automation keeps its history and
+          stays manually runnable; resuming a long-paused schedule picks up from now rather than replaying missed
+          slots.
         </p>
 
         <p>The Automations tab shows a compact list with each task, cadence, next run, and latest outcome. New automation opens the creation box only when needed. Run now starts the same task with the usual plan, permission, and AI-credit checks, without changing its next scheduled run. History expands the five most recent attempts from the last 30 days, including skipped starts and failures, and links to available runs. Tracking starts with launches after this update. If a start outcome is unknown, check Sessions before launching again.</p>
@@ -274,7 +292,7 @@ export function DocsPage() {
           <div class="ans">
             <p>
               Chat is a conversation that can also start a run the moment you ask for work. Automations are the
-              same runs on a schedule — daily or weekly — with the results delivered automatically.
+              same runs on a schedule — daily, weekly, on weekdays or on an interval — that you can pause, edit and run on demand.
             </p>
           </div>
         </details>

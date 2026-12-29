@@ -98,7 +98,7 @@ export function SettingsPage(handle: Handle<SettingsPageProps>) {
                 <p>
                   {"During a run, Controller can send, change or delete items in connected accounts without asking first. Disconnecting removes the sign-in from Composio."}
                 </p>
-                {p.plan === "free" ? <p class="wl-note">{"Trial includes more connectors."}</p> : null}
+                {p.plan === "free" ? <p class="wl-note">{"Free accounts can request additional connectors from the Console (limited per account); Trial is unlimited."}</p> : null}
                 {p.appsError ? <p class="auth-err">{"Could not load your apps right now."}</p> : null}
                 <ul class="wl-app-grid">
                   {p.apps.map((app) => {
