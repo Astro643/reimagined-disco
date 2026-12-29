@@ -17,6 +17,18 @@ export function AnnouncementsPage() {
 
       <div class="prose">
         <h2>
+          Chat and Code — the Console modes have new names <span class="ann-tag">Live</span>
+        </h2>
+        <p class="updated">December 2026</p>
+        <p>
+          The Console's two modes were renamed to match what they do: <strong>Search</strong> is now{" "}
+          <strong>Chat</strong> — ask questions or start work — and <strong>Computer</strong> is now{" "}
+          <strong>Code</strong> — hand a task to a sandboxed machine. Nothing else changed: same tools, same
+          AI credits, same sessions. Older announcements below that say "Search" or "Computer" refer to Chat
+          and Code.
+        </p>
+
+        <h2>
           Automations: schedule it, pause it, change it <span class="ann-tag">Live</span>
         </h2>
         <p class="updated">December 2026</p>
@@ -98,7 +110,7 @@ export function AnnouncementsPage() {
         </p>
 
         <h2>
-          Introducing Computer and AI credits <span class="ann-tag">Live</span>
+          Introducing Computer and AI credits <span class="ann-tag ann-tag-old">Earlier</span>
         </h2>
         <p class="updated">December 2026</p>
         <p>
@@ -107,7 +119,7 @@ export function AnnouncementsPage() {
           research and connected apps. Priced actions for signed-in users count against <strong>AI credits</strong>
           denominated in dollars, with weekly and monthly allowances. The Usage panel shows balances and recent
           charges. When available, an estimate appears after a run starts; it is not a guaranteed final price. Teammates has been retired; Computer takes its
-          place.
+          place. <em>(Update: the modes are now called Chat and Code — see the announcement above. AI credits are unchanged.)</em>
         </p>
         <p>
           Saved conversations: signed-in chats now sync to your account, so they reopen on any device next to your
@@ -132,6 +144,7 @@ export function AnnouncementsPage() {
         <p>
           Visiting the site opens the Console directly. After a cookie notice (accept or reject), guests can send up to five Search
           messages per 24 hours, subject to shared network limits; create a free account to keep going and to run tasks.
+          <em>(Search is now called Chat.)</em>
         </p>
 
         <h2>
@@ -160,7 +173,8 @@ export function AnnouncementsPage() {
         <p>
           At the time, teammate replies used the same layout as their runs: its icon, a status line (Thinking…, Working…,
           Finished), each step ticked off as it completes, then a short summary. Your teammate's name sits in a chip at
-          the top of the conversation. <em>(Teammates was later retired — Computer replaced it.)</em>
+          the top of the conversation. <em>(Teammates was later retired — Computer replaced it, and Computer is
+          now called Code.)</em>
         </p>
 
         <h2>
@@ -172,7 +186,7 @@ export function AnnouncementsPage() {
           <strong>Teammates</strong>, where Trial plans create a named teammate with its own icon and hand it tasks. The
           sidebar brings Automations, Artifacts, Connectors and your recent Sessions together. Each run is saved as its
           own session, so you can reopen it, rename it or start a fresh one. <em>(Teammates was later replaced by
-          Computer.)</em>
+          Computer — now called Code. Search is now called Chat.)</em>
         </p>
 
         <h2>
@@ -225,6 +239,7 @@ export function AnnouncementsPage() {
         <p>
           The Console is an overlay on every page — open it from any page or with Ctrl/⌘+K. Search is for
           questions and conversation that can start work; Computer is where you hand over tasks and watch them run.
+          <em>(These modes are now called Chat and Code.)</em>
         </p>
 
         <h2>
