@@ -70,8 +70,9 @@ Single Remix 3.5.0 app: marketing site + Console (Search, Computer, Automations,
   the same tools the parent has — reads, writes, sends and deletes — scoped to what the
   delegate brief asks for (the brief is the contract). Helpers still get `HELPER_TOOLS`-style
   premium gating through `execute()` (Free helpers never see `sandbox_browse`),
-  depth 1 — a helper that emits `delegate` is refused in-band. The person's "subagents"
-  tool toggle and the daily quota are the only gates. Consecutive read-only plan steps and
+  depth 1 — a helper that emits `delegate` is refused in-band. The mode/scope `off` list
+  (Chat drops `code` only, so helpers remain available there on Trial) and the daily quota
+  are the only gates. Consecutive read-only plan steps and
   `{"type":"tools"}` bursts always run as parallel batches (`MAX_PARALLEL_CALLS`=4) — the runner
   never auto-delegates.
 - Agent pipeline (in-process, durable via Postgres): `app/lib/runner.ts`
@@ -204,8 +205,9 @@ not query the database because Prisma Postgres bills per query).
 - Discord tools get their guild from the run owner's connection (`guildForUser` in `runner.ts`), looked up before every
   Discord call. `DISCORD_GUILD_ID` is only the fallback for the operator bearer key.
 - Console (`app/ui/console.tsx`, full-page workspace, styles in `public/console.css` scoped under `.cx`):
-  - Two modes, `Mode = "search" | "computer"`: **Search** (conversations that can also start runs) and
-    **Computer** (conversational sandboxed compute tasks — code, files, web search; browser/research/subagents off).
+  - Two modes, `Mode = "search" | "computer"` (internal names; the UI labels them **Chat** and **Code**):
+    **Chat** (conversations that can also start runs — every tool except the shell) and
+    **Code** (conversational sandboxed compute tasks with the full toolset).
     The open conversation is saved server-side for signed-in people (`chat_sessions`, `/api/controller/chats`,
     30-day purge) and mirrored in `localStorage` (`console_chat_v1` + `console_chat_id_v1`/`console_chat_owner_v1`).
   - Views besides home: **Automations** (scheduled runs, `/api/controller/schedules`), **Artifacts** (account-wide generated files via `/api/controller/artifacts`; owner/parent-checked metadata, literal filename search, bidirectional keyset pages; no persisted gallery cache; uploads excluded), **Connectors** (`pluginsView`, backed by `/api/controller/connectors`,
@@ -215,7 +217,8 @@ not query the database because Prisma Postgres bills per query).
   - **Runs start immediately.** Search and Computer both post into the conversation and call `startGoal` →
     `/agent/preview` → `executePlan` with no plan card and no Run button; the run is marked `from: "chat"` +
     `chatId` so `announceFinished` delivers its answer back into that thread (`answerFor` dedupes). Search sends
-    `scope: "search"` (limited sandbox: artifact files only, no shell); Computer sends `off: ["browser","research","subagents"]`.
+    `scope: "search"` (drops only `code`/the shell — Chat keeps browser, research and helpers on Trial);
+    Code sends no restrictions (full toolset).
     The preview step still validates the plan, handles schedules (`scheduled`) and returns a clarifying `question`.
   - Chat first tries `app/lib/replies.ts` — deterministic template replies for greetings, capabilities, plans, linking,
     status and out-of-scope requests (returns null on anything ambiguous, so the model path is unchanged for real work).
@@ -239,7 +242,7 @@ not query the database because Prisma Postgres bills per query).
   last free message. Privacy Policy section `#cookies`, docs, announcements and `knowledge.ts` describe this; keep them in step.
 
 ## Site theme and public pages
-- One light theme everywhere: warm off-white `#fcfcf9`, deep teal ink `#13343b`, teal accent `#1b7f87`, dark buttons
+- One light theme everywhere: warm off-white `#fcfcfc`, near-black ink `#191919`, blue accent `#2f6fed`, dark buttons
   `#262626`, Newsreader (serif) for headings, Geist / Geist Mono for the rest. The Console defines it as `--cx-*` in
   `console.css`; the website defines the same values as `--canvas/--ink/--accent/...` in `public/base.css` and
   `public/modal.css`. **`modal.css` is the site's theme layer** (loaded after `base.css` and the page's own stylesheet,

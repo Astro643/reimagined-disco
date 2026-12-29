@@ -40,8 +40,8 @@ export function TermsPage() {
           members. It can also search the web, make HTTP requests and run shell commands in an isolated sandbox, and on
           the Trial plan it can use a headless browser. You can attach up to five text files to a request; the agent
           reads them from its sandbox when needed. The agent can return up to five downloadable UTF-8 text files per
-          request, up to 1 MB each. The Console lets you search and start runs from a conversation; it also lets you switch
-          supported tools off for an individual request, and those choices apply to that request.
+          request, up to 1 MB each. The Console lets you search and start runs from a conversation in two modes —
+          Chat, which has no shell access, and Code, which has the full toolset.
         </p>
         <p>
           Guests who have not created an account can use a limited Chat conversation (a few messages per day) but
@@ -62,8 +62,7 @@ export function TermsPage() {
         </p>
         <p>
           On full-access plans the agent may delegate a self-contained job to a helper agent that uses the same tools
-          within the brief it was given and reports back a summary. Helpers cannot delegate further. You can switch
-          helpers off for an individual request.
+          within the brief it was given and reports back a summary. Helpers cannot delegate further.
         </p>
         <p>
           The Console also provides saved conversations that sync to your account, an Artifacts view of files the

@@ -342,7 +342,7 @@ export async function agentPreview(context: { request: Request }) {
     const free = planKindOf(actor) === "free"
     // Search works in a limited sandbox: it may write and manage artifact files but never run shell commands or hand
     // work to helpers (which can). The runner enforces this for the whole run, so it travels inside the plan.
-    const off = parseToolsOff(body.scope === "search" ? [...(Array.isArray(body.off) ? body.off : []), "code", "subagents"] : body.off)
+    const off = parseToolsOff(body.scope === "search" ? [...(Array.isArray(body.off) ? body.off : []), "code"] : body.off)
     const files = await attachedFiles(actor, body.files)
     // Deterministic automation route: a confident blueprint match skips the planner model
     // entirely — no plan call, no turn calls, no critic, and no catalog fetch. Only fires when

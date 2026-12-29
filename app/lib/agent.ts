@@ -35,7 +35,7 @@ export interface AgentPlan {
   intent?: string;
   intentConfidence?: number;
   gateScore?: number | null;
-  // Tools the person switched off in the Console's + menu. The runner enforces them for the whole run.
+  // Tools excluded for this run — set by the mode/scope (e.g. Chat drops the shell), not a user toggle. The runner enforces them for the whole run.
   off?: ToolToggle[];
   // Text files the person attached (held in Postgres until the run starts, then copied into its sandbox).
   files?: PlanFile[];
@@ -310,7 +310,7 @@ const APPS_NOTE = (apps?: AgentApps) => {
     : `\n\nThis user has no connectors set up, so never plan composio_* tools. If the request needs an app (email, calendar, GitHub, Slack, Notion...), return an answer telling them to connect it in Settings under Connectors.${connectable}`
 }
 
-// The capability toggles in the Console's "+" menu. A person can switch a tool off for their requests; the ids come from
+// Capability ids for per-run tool exclusion (set by mode/scope, or the API's off field). The ids come from
 // the client, so anything unknown is dropped.
 export const TOOL_TOGGLES = {
   web_search: { tool: "sandbox_web_search", label: "Web search" },

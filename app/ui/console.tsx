@@ -941,7 +941,7 @@ export const Console = clientEntry(import.meta.url, function Console(handle: Han
   }
 
   // origin "computer" is the conversational compute mode: the run is marked from:"chat" so its
-  // answer lands back in the thread, but the plan keeps the shell and drops browser/research/helpers.
+  // answer lands back in the thread. Both modes get the full toolset; only Chat drops the shell.
   const startGoal = async (prompt: string, origin: "task" | "chat" | "computer"): Promise<string | null> => {
     busy = true
     if (origin === "task") say("Starting…")
@@ -954,7 +954,6 @@ export const Console = clientEntry(import.meta.url, function Console(handle: Han
           prompt,
           ...(equipped && origin !== "task" ? { skill: equipped } : {}),
           tz: Intl.DateTimeFormat().resolvedOptions().timeZone,
-          off: origin === "computer" ? ["browser", "research", "subagents"] : [],
           files: attachments.map((file) => file.id),
           // Search works in a limited sandbox: artifact files only, no shell commands.
           ...(origin === "chat" ? { scope: "search" } : {}),

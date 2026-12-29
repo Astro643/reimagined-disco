@@ -71,13 +71,14 @@ export function DocsPage() {
           <li>
             <b>Chat.</b> A conversation that can also act. Ask a question and you get an answer; ask for work and a
             run starts right under the reply. While a run works you see its live steps, and when it finishes the
-            answer arrives right in the conversation. You can switch tools off for a task, and press Stop at any
+            answer arrives right in the conversation. Press Stop at any
             time. Signed-out history stays in your browser; signed-in conversations are saved to your account.
           </li>
           <li>
             <b>Code.</b> Switch the mode under the composer from Chat to Code and every message becomes a
-            task for a sandboxed machine: shell commands, web search, HTTP requests and your
-            connected apps. Attach up to five files per task. Each run is its own disposable sandbox — nothing
+            task for a sandboxed machine with the full toolset: shell commands, a headless browser, web research,
+            HTTP requests, helper agents and your connected apps on Trial. Attach up to five files per task. Each
+            run is its own disposable sandbox — nothing
             persists between tasks, and the box holds no secrets.
           </li>
           <li>
@@ -147,10 +148,10 @@ export function DocsPage() {
 
         <h2 id="tool-controls">Tool controls and uploads</h2>
         <p>
-          Tool choice is built into the mode rather than a manual toggle, and the agent is never offered tools its
-          mode excludes. Chat runs cannot use the shell or helpers — they answer questions and start work — while
-          Code runs keep the shell but drop the headless browser, deep research and helpers, so each task gets the
-          tools that fit it. Free accounts can use Web search and Code; Browser, Deep research and Subagents are
+          There are no per-request tool toggles — the mode decides what the agent can use, and it is never offered
+          the rest. <b>Chat</b> gets everything except the shell: it answers questions and starts work, and on
+          Trial that includes the headless browser, deep research and helpers. <b>Code</b> gets the full toolset,
+          shell included. Free accounts can use Web search and Code; Browser, Deep research and Subagents are
           Trial-only.
         </p>
         <p>
