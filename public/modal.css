@@ -1,5 +1,5 @@
-/* Site theme: the same light, teal-ink look as the Console. Loaded after base.css and the page styles, so it wins over both.
-   Palette and type mirror console.css (--cx-*): warm off-white, deep teal ink, one teal accent, serif display type. */
+/* Site theme: the same light look as the Console. Loaded after base.css and the page styles, so it wins over both.
+   Palette and type mirror console.css (--cx-*): warm off-white, near-black ink, one blue accent, serif display type. */
 :root{
   --canvas:#fcfcfc; --surface:#ffffff; --border:#e8e8e8; --border-soft:#eeeeee; --rule:#dddddd;
   --accent:#2f6fed; --accent-soft:#f0f0f0; --accent-ink:#2f6fed;
@@ -33,7 +33,7 @@ h1,h2,.display,.page h1,.rail-title,.auth-hero h1,.tier-intro h1,.band h2,.nf-co
 /* Top bar: mark at the left, links centred, call to action at the right. */
 .logo{color:var(--ink)}
 
-/* Hero (home page): centred headline, teal second line, soft wash behind. */
+/* Hero (home page): centred headline, blue-accented second line, soft wash behind. */
 .rail-main{order:1;position:relative;align-items:center;text-align:center;padding:104px 32px 0;gap:28px;overflow:visible;
   background:radial-gradient(ellipse 60% 38% at 50% 0,rgba(47,111,237,.08),transparent 70%)}
 .rail-main:not(:has(.rail-title)){display:none}
@@ -201,7 +201,7 @@ summary::after{font-family:var(--sans)}
 @media (max-width:760px){.tier+.tier{margin-left:0;margin-top:14px}}
 @media (max-width:640px){.console-fab{right:16px;bottom:16px;height:46px;padding:0 16px 0 13px;font-size:14px}}
 
-/* ---- Onboarding tour: dimmed stage, deep teal instruction box ---- */
+/* ---- Onboarding tour: dimmed stage, near-black instruction box ---- */
 body:has(.ob){background:#e4e6e2}
 .ob{background-color:#e4e6e2;background-image:linear-gradient(#dcdfdb 1px,transparent 1px),linear-gradient(90deg,#dcdfdb 1px,transparent 1px)}
 .ob-frame{border-radius:24px;overflow:hidden;border-color:var(--border);box-shadow:0 36px 70px -40px rgba(25,25,25,.35)}

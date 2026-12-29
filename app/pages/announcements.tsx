@@ -162,8 +162,8 @@ export function AnnouncementsPage() {
         </h2>
         <p class="updated">December 2026</p>
         <p>
-          The website now shares the Console's light, teal-ink theme: the same warm background, serif headings and soft
-          rounded buttons on the home page, docs, sign-in, plans, settings and the welcome tour.
+          The website now shares the Console's light theme: the same warm off-white background, serif headings,
+          near-black ink and blue accent on the home page, docs, sign-in, plans, settings and the welcome tour.
         </p>
 
         <h2>
