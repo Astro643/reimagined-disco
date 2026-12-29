@@ -17,6 +17,69 @@ export function AnnouncementsPage() {
 
       <div class="prose">
         <h2>
+          Automations: schedule it, pause it, change it <span class="ann-tag">Live</span>
+        </h2>
+        <p class="updated">December 2026</p>
+        <p>
+          Scheduled tasks are now a full feature, not just a create-and-forget list. Type a cadence in plain
+          language — "every day at 9am: …", "weekdays at 8am: …", "every friday at 5pm: …", "every 2 hours: …",
+          "every 30 minutes: …" — and Controller parses it without asking the model. Each automation shows its
+          next run, keeps a history of its last five attempts, and can be run immediately without disturbing
+          its schedule.
+        </p>
+        <p>
+          Anything can be edited in place: fix the prompt, change the cadence or the time, or switch the
+          timezone — no more deleting and recreating. Pause an automation when you don't need it and resume
+          later; a long-paused schedule picks up from now rather than replaying every slot it missed. If a
+          phrase sounds like a schedule but can't be parsed, the Console says so instead of quietly running
+          the task once.
+        </p>
+
+        <h2>
+          Connect any app in one click <span class="ann-tag">Live</span>
+        </h2>
+        <p class="updated">December 2026</p>
+        <p>
+          The Connectors page now searches Composio's entire catalog — around 200 apps that can actually be
+          connected, far beyond the curated list. Found one you want? Hit Request and, if Composio supports
+          it, you're sent straight to that app's own sign-in page. Once connected, the agent can use it in
+          runs like any other app. Apps that need their own API keys simply don't appear, and names Composio
+          doesn't carry can't be requested at all.
+        </p>
+        <p>
+          Free accounts can request five connectors over the life of the account; Trial is unlimited. Apps
+          that need no sign-in at all connect instantly with no OAuth step.
+        </p>
+
+        <h2>
+          A guided first run — and a cookie choice that sticks <span class="ann-tag">Live</span>
+        </h2>
+        <p class="updated">December 2026</p>
+        <p>
+          New accounts get an interactive walkthrough the first time they open the Console: a spotlight tour
+          that highlights the real message box, mode switcher, sessions, automations, artifacts, connectors
+          and settings, with the page opening each section as it explains it. Finished early or want it
+          again? Replay it any time from Settings → Onboarding.
+        </p>
+        <p>
+          Signed-in accounts now choose their cookie and storage preference explicitly — Accept all keeps
+          chats and page data in this browser for faster loads; Essential only stores nothing beyond the
+          sign-in cookie. The choice is remembered per account and can be revisited from the account menu.
+        </p>
+
+        <h2>
+          Console speed and live progress <span class="ann-tag">Live</span>
+        </h2>
+        <p class="updated">December 2026</p>
+        <p>
+          Runs now stream their progress live: watch each step as it happens instead of waiting for the next
+          poll, with a graceful fallback if the stream can't connect. Pages you've visited are cached on
+          this device (once you've accepted storage), so revisiting the Console, Search, Automations or
+          Artifacts is near-instant. Search workspace finds chats, runs, generated files and blueprint runs
+          across your whole account.
+        </p>
+
+        <h2>
           Controller's agent model is self-hosted again <span class="ann-tag">Live</span>
         </h2>
         <p class="updated">December 2026</p>
