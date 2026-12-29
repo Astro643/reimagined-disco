@@ -76,7 +76,7 @@ export function DocsPage() {
           </li>
           <li>
             <b>Code.</b> Switch the mode under the composer from Chat to Code and every message becomes a
-            task for a sandboxed machine: shell commands, a headless browser, web research, HTTP requests and your
+            task for a sandboxed machine: shell commands, web search, HTTP requests and your
             connected apps. Attach up to five files per task. Each run is its own disposable sandbox — nothing
             persists between tasks, and the box holds no secrets.
           </li>
@@ -147,9 +147,11 @@ export function DocsPage() {
 
         <h2 id="tool-controls">Tool controls and uploads</h2>
         <p>
-          Use the Console's + menu to turn Web search, Code, Browser, Deep research or Subagents off for an individual
-          request. Switched-off tools are omitted from the agent's tool guide and cannot be invoked for that run. Free
-          accounts can use Web search and Code; Browser, Deep research and Subagents are Trial-only.
+          Tool choice is built into the mode rather than a manual toggle, and the agent is never offered tools its
+          mode excludes. Chat runs cannot use the shell or helpers — they answer questions and start work — while
+          Code runs keep the shell but drop the headless browser, deep research and helpers, so each task gets the
+          tools that fit it. Free accounts can use Web search and Code; Browser, Deep research and Subagents are
+          Trial-only.
         </p>
         <p>
           Both plans can attach up to five text files per request. Free allows 1 MiB per file and Trial allows 10 MiB per
@@ -206,8 +208,8 @@ export function DocsPage() {
           isolated sandbox that exists only for that request and is removed when the run ends. On the Trial plan the
           sandbox has open internet access and commands can run for up to 120 seconds, the agent can open pages in a
           headless browser, and it can hand a research question to a deep-research service that returns a cited report
-          in a single step. On Trial, when Subagents is enabled and quota remains, the agent may delegate a scoped
-          job to a helper. Helpers inherit the run's available tools, can make changes within their brief, and return
+          in a single step. On Trial, the agent may delegate a scoped
+          job to a helper when quota remains. Helpers inherit the run's available tools, can make changes within their brief, and return
           a summary. Helpers cannot delegate further. Both plans can attach up to five text files per task: 1 MiB per file on Free and 10 MiB on Trial.
           Attachments are copied into the run's sandbox and treated as untrusted input. The agent can return up to five
           downloadable UTF-8 text files per task, with a 1 MB limit per output file.
