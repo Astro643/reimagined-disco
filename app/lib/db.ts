@@ -860,6 +860,7 @@ export interface PersonalExport {
   blueprints: Record<string, unknown>[]
   blueprintRuns: Record<string, unknown>[]
   blueprintNodes: Record<string, unknown>[]
+  connectorGrants: string[]
 }
 
 // Everything stored about one person that they could reasonably ask for. Run state (the raw model conversation) is
@@ -905,8 +906,10 @@ export async function exportPersonalData(userId: string): Promise<PersonalExport
     FROM dag_run_nodes n JOIN recent r ON r.id=n.run_id
     ORDER BY n.run_id,n.node_id LIMIT 10000`)
   const preferences = await getUserPrefs(userId)
-  return { 
-    preferences, account: account[0] ?? null, discord: discord[0] ?? null, scheduleAttempts, schedules, conversations, runs: runRows, credits, uploads, outputs, blueprints, blueprintRuns, blueprintNodes }
+  const grantRow = await select<{ value: unknown }>(sql`SELECT value FROM goal_kv WHERE key = ${"connector_grants:" + userId}`)
+  const connectorGrants = Array.isArray(grantRow[0]?.value) ? grantRow[0].value.map(String) : []
+  return {
+    preferences, account: account[0] ?? null, discord: discord[0] ?? null, scheduleAttempts, schedules, conversations, runs: runRows, credits, uploads, outputs, blueprints, blueprintRuns, blueprintNodes, connectorGrants }
 }
 
 // A durable write fence is set before enumerating/cancelling work or calling external services.
@@ -943,6 +946,8 @@ export async function deleteAccountData(userId: string, email: string, deletionT
     await tx.exec(sql`
       DELETE FROM goal_kv
       WHERE starts_with(key, ${"subagents:" + userId + ":"})
+         OR starts_with(key, ${"connector_grants:" + userId})
+         OR starts_with(key, ${"connector_requests:" + userId})
          OR (key LIKE 'box:%' AND substring(key from 5) IN (SELECT id FROM runs WHERE user_id = ${userId}))
     `)
     await tx.exec(sql`DELETE FROM dag_run_nodes WHERE run_id IN (SELECT id FROM dag_runs WHERE user_id=${userId})`)

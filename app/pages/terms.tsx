@@ -43,6 +43,33 @@ export function TermsPage() {
           request, up to 1 MB each. The Console lets you search and start runs from a conversation; it also lets you switch
           supported tools off for an individual request, and those choices apply to that request.
         </p>
+        <p>
+          Guests who have not created an account can use a limited Chat conversation (a few messages per day) but
+          cannot start runs, attach files, connect apps or create schedules.
+        </p>
+        <p>
+          You can schedule tasks to run automatically at a cadence you choose (daily, on weekdays, weekly, on an
+          interval, or at a set time), pause and resume them, edit them, and run them manually. Scheduled runs act
+          without you present each time they fire, under the same limits as manual runs.
+        </p>
+        <p>
+          You can connect third-party apps (such as email, calendar, documents or chat tools) through our connector
+          provider, Composio. You authorize each app on that provider's own sign-in page, and the agent can then read
+          and act in the app within the access you granted — sending messages, creating or changing records, and
+          similar actions. Some of these actions cannot be undone. You are responsible for reviewing what an app
+          allows before connecting it, and you can disconnect an app at any time in Settings. The agent never chooses
+          whose account is used: it always acts through the connection you authorized.
+        </p>
+        <p>
+          On full-access plans the agent may delegate a self-contained job to a helper agent that uses the same tools
+          within the brief it was given and reports back a summary. Helpers cannot delegate further. You can switch
+          helpers off for an individual request.
+        </p>
+        <p>
+          The Console also provides saved conversations that sync to your account, an Artifacts view of files the
+          agent generated, a workspace search across your chats, runs and files, and blueprints — reusable
+          multi-step workflows you can define and run.
+        </p>
 
         <h2>Plans</h2>
         <p>
@@ -51,14 +78,17 @@ export function TermsPage() {
           with network access limited to package registries and code hosts), and text-file uploads up to 1 MiB per file,
           but no browser automation. Both plans allow up to five attached files per request, and usage is metered in
           AI credits shown in the Console's Usage panel. When a trial ends, your plan resets and you choose again.
-          We may change plans,
+          Both plans can connect apps from the included connector list; you can also request additional connectors —
+          Free accounts can make a limited number of requests over the life of the account, while Trial is
+          unlimited. A requested app that our connector provider supports becomes connectable immediately and, once
+          connected, usable by your runs. We may change plans,
           limits or pricing, and we may add paid plans in the future.
         </p>
 
         <h2>Your responsibility</h2>
         <ul>
-          <li>You are responsible for the goals you submit and what they do to your server and its members.</li>
-          <li>Some actions cannot be undone, including deleting channels and roles and removing members. Cancelling a request does not undo steps that already ran.</li>
+          <li>You are responsible for the goals you submit and what they do to your server, your connected apps and their members.</li>
+          <li>Some actions cannot be undone, including deleting channels and roles, removing members, and sending, changing or deleting content in connected apps. Cancelling a request does not undo steps that already ran, and neither does deleting an automation — its past runs stay recorded.</li>
           <li>The AI can misunderstand a request or make mistakes. Word requests precisely, watch a run while it works, and check the results.</li>
           <li>The agent reads web pages, messages and other outside content that it does not control. Treat anything it reports from such sources with care.</li>
           <li>You may only attach files you are allowed to share. Do not upload secrets or information you do not want processed in the run's sandbox.</li>
@@ -68,7 +98,8 @@ export function TermsPage() {
         <p>
           Do not use the Service to harass or harm people, to spam, to evade bans, to break Discord's rules or the law, to
           try to bypass its limits, to attack other systems through the HTTP, browser or sandbox
-          tools, or to attempt to access anything that is not yours.
+          tools, to use connected apps beyond the access you authorized or for purposes the app provider prohibits, to
+          exceed connector-request allowances by creating extra accounts, or to attempt to access anything that is not yours.
         </p>
 
         <h2>Safeguards are not a guarantee</h2>
