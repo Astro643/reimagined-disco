@@ -77,7 +77,7 @@ export const Console = clientEntry(import.meta.url, function Console(handle: Han
   let connectorsLoading = false
   let sessionsRequest = 0
   let connectorsRequest = 0
-  // A visitor who is not signed in: Search only, a few free messages, nothing stored on the server but a counter.
+  // A visitor who is not signed in: Chat only, a few free messages, nothing stored on the server but a counter.
   let isGuest = boot?.guest === true
   let guestLeft = boot?.guestLeft ?? GUEST_FREE
   let guestOver = (boot?.guestLeft ?? GUEST_FREE) <= 0
@@ -178,7 +178,7 @@ export const Console = clientEntry(import.meta.url, function Console(handle: Han
     })
   }
   const draft = () => chatDraft
-  // The task input and the code input replace each other, so a saved reference can be a removed node.
+  // The Chat input and the Code input replace each other, so a saved reference can be a removed node.
   const focusInput = () => {
     if (input?.isConnected) input.focus()
     else if (codeInput?.isConnected) codeInput.focus()
