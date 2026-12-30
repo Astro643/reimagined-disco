@@ -15,6 +15,7 @@ interface PluginsViewProps {
   requestedConnectors: ReadonlySet<string>
   connectorRequestMessage: string
   connectorRequestIsError: boolean
+  connectorRequestRetry: string
   connectorRequestKey: (value: string) => string
   requestConnector: (name: string) => unknown
   loadConnectors: (force?: boolean) => unknown
@@ -27,7 +28,7 @@ interface PluginsViewProps {
 }
 
 export function pluginsView({ pluginSearch, pluginTab, pluginScope, pluginCat, connectors,
-  connectorRequestPending, requestedConnectors, connectorRequestMessage, connectorRequestIsError,
+  connectorRequestPending, requestedConnectors, connectorRequestMessage, connectorRequestIsError, connectorRequestRetry,
   connectorRequestKey, requestConnector, loadConnectors, useSkill, placeholder,
   setSearch, setTab, setScope, setCategory,
 }: PluginsViewProps) {
@@ -160,6 +161,11 @@ export function pluginsView({ pluginSearch, pluginTab, pluginScope, pluginCat, c
             {connectorRequestMessage ? (
               <p class="cp-empty" role={connectorRequestIsError ? "alert" : "status"}>
                 {connectorRequestMessage}
+                {connectorRequestIsError && connectorRequestRetry ? (
+                  <button type="button" class="cp-hint-act" mix={on("click", () => void requestConnector(connectorRequestRetry))}>
+                    {"Try again"}
+                  </button>
+                ) : null}
               </p>
             ) : null}
           </>

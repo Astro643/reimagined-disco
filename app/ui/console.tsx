@@ -41,6 +41,7 @@ export const Console = clientEntry(import.meta.url, function Console(handle: Han
   let loaded = false
   let hint = ""
   let hintIsError = false
+  let hintAction: { label: string; run: () => void } | null = null
   let chatDraft = ""
   let messages: ChatMsg[] = []
   let chatBusy = false
@@ -154,6 +155,7 @@ export const Console = clientEntry(import.meta.url, function Console(handle: Han
   let connectorRequestPending = ""
   let connectorRequestMessage = ""
   let connectorRequestIsError = false
+  let connectorRequestRetry = ""
   const requestedConnectors = new Set<string>()
   let attachments: Attachment[] = []
   let uploading = 0
@@ -187,9 +189,11 @@ export const Console = clientEntry(import.meta.url, function Console(handle: Han
     if (input?.isConnected) input.focus()
     else if (codeInput?.isConnected) codeInput.focus()
   }
-  const say = (message = "", isError = false) => {
+  const say = (message = "", isError = false, action?: { label: string; run: () => void } | null) => {
     hint = message
     hintIsError = isError
+    // Errors should end in a next step, not a dead end: an exhausted credit balance points at Usage.
+    hintAction = isError ? (action === undefined ? (/credit/i.test(message) ? { label: "View usage", run: () => togglePopup("usage") } : null) : action) : null
   }
   const setDraft = (value: string) => {
     chatDraft = value
@@ -447,6 +451,7 @@ export const Console = clientEntry(import.meta.url, function Console(handle: Han
     connectorRequestPending = key
     connectorRequestMessage = ""
     connectorRequestIsError = false
+    connectorRequestRetry = ""
     refresh()
     try {
       const result = await api<{ redirect?: string; connected?: boolean; noAuth?: boolean; name?: string }>("/api/controller/connectors/request", {
@@ -457,6 +462,7 @@ export const Console = clientEntry(import.meta.url, function Console(handle: Han
       if (!result.ok) {
         connectorRequestMessage = reason(result, "Could not send the connector request.")
         connectorRequestIsError = true
+        connectorRequestRetry = name
       } else if (result.data.redirect) {
         // The app exists in Composio's catalog: leave for the provider's own sign-in page.
         window.location.assign(result.data.redirect)
@@ -473,6 +479,7 @@ export const Console = clientEntry(import.meta.url, function Console(handle: Han
     } catch {
       connectorRequestMessage = "Network error. Please try again."
       connectorRequestIsError = true
+      connectorRequestRetry = name
     } finally {
       connectorRequestPending = ""
       refresh()
@@ -1606,6 +1613,11 @@ export const Console = clientEntry(import.meta.url, function Console(handle: Han
             {connectorRequestMessage ? (
               <p class={inDrawer ? "cp-drawer-status" : "cp-menu-note"} role={connectorRequestIsError ? "alert" : "status"}>
                 {connectorRequestMessage}
+                {connectorRequestIsError && connectorRequestRetry ? (
+                  <button type="button" class="cp-hint-act" mix={on("click", () => void requestConnector(connectorRequestRetry))}>
+                    {"Try again"}
+                  </button>
+                ) : null}
               </p>
             ) : null}
           </>
@@ -1930,6 +1942,11 @@ export const Console = clientEntry(import.meta.url, function Console(handle: Han
         </div>
         <p class={hint ? (hintIsError ? "cp-hint on err" : "cp-hint on") : "cp-hint"} role="status">
           {hint}
+          {hintAction ? (
+            <button type="button" class="cp-hint-act" mix={on("click", () => hintAction?.run())}>
+              {hintAction.label}
+            </button>
+          ) : null}
         </p>
       </div>
     )
@@ -2253,6 +2270,7 @@ export const Console = clientEntry(import.meta.url, function Console(handle: Han
       })
   }
 
+
   return () => {
     const trial = userPlan === "trial"
     const search = drawerSearch.trim().toLowerCase()
@@ -2473,7 +2491,7 @@ export const Console = clientEntry(import.meta.url, function Console(handle: Han
             {popup === "usage" ? usageView(credits) : null}
           </header>
           <div class="cx-body">
-            {view === "workspace-search" ? workspaceSearchView({ workspaceQuery, workspaceSearchError, workspaceSearchRetryMore, workspaceSearchLoading, workspaceResults, workspaceCursor, searchAt, busy, chatBusy, updateWorkspaceQuery, searchWorkspace, openArtifact, openRunSession, placeholder }) : view === "automations" ? automationsView() : view === "artifacts" ? artifactsView({ list: artifactList(), artSearch, artNewest, artLayout, artifactsLoading, artifactsAt, artifactsError, artifactsCursor, artifactsRetryMore, accountArtifacts, busy, chatBusy, uploading, updateArtifactQuery, toggleOrder: () => { artNewest = !artNewest; clearTimeout(artifactsTimer); void loadArtifacts() }, setLayout: (value) => { artLayout = value; refresh() }, openArtifact, startNewSession, loadArtifacts, placeholder }) : view === "plugins" ? pluginsView({ pluginSearch, pluginTab, pluginScope, pluginCat, connectors, connectorRequestPending, requestedConnectors, connectorRequestMessage, connectorRequestIsError, connectorRequestKey, requestConnector, loadConnectors, useSkill, placeholder, setSearch: (value) => { pluginSearch = value; refresh() }, setTab: (value) => { pluginTab = value; refresh() }, setScope: (value) => { pluginScope = value; refresh() }, setCategory: (value) => { pluginCat = value; refresh() } }) : homeView() /* new views branch in here */}
+            {view === "workspace-search" ? workspaceSearchView({ workspaceQuery, workspaceSearchError, workspaceSearchRetryMore, workspaceSearchLoading, workspaceResults, workspaceCursor, searchAt, busy, chatBusy, updateWorkspaceQuery, searchWorkspace, openArtifact, openRunSession, placeholder }) : view === "automations" ? automationsView() : view === "artifacts" ? artifactsView({ list: artifactList(), artSearch, artNewest, artLayout, artifactsLoading, artifactsAt, artifactsError, artifactsCursor, artifactsRetryMore, accountArtifacts, busy, chatBusy, uploading, updateArtifactQuery, toggleOrder: () => { artNewest = !artNewest; clearTimeout(artifactsTimer); void loadArtifacts() }, setLayout: (value) => { artLayout = value; refresh() }, openArtifact, startNewSession, loadArtifacts, placeholder }) : view === "plugins" ? pluginsView({ pluginSearch, pluginTab, pluginScope, pluginCat, connectors, connectorRequestPending, requestedConnectors, connectorRequestMessage, connectorRequestIsError, connectorRequestRetry, connectorRequestKey, requestConnector, loadConnectors, useSkill, placeholder, setSearch: (value) => { pluginSearch = value; refresh() }, setTab: (value) => { pluginTab = value; refresh() }, setScope: (value) => { pluginScope = value; refresh() }, setCategory: (value) => { pluginCat = value; refresh() } }) : homeView() /* new views branch in here */}
           </div>
         </div>
         {artifactPreviewView(artPreview, closeArtifact, refresh, openArtifact, ART_PREVIEW_CAP)}
