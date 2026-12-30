@@ -10,17 +10,20 @@ test("credit ledger persistence and spending limits", { skip: !testUrl }, async 
   const { Pool } = await import("pg")
   const admin = new Pool({ connectionString: testUrl })
   const schema = "credits_" + randomUUID().replaceAll("-", "")
+  let appPool: import("pg").Pool | undefined
+  const previousUrl = process.env.DATABASE_URL
+  try {
   await admin.query(`CREATE SCHEMA "${schema}"`)
   const url = new URL(testUrl!)
   url.searchParams.set("options", "-csearch_path=" + schema)
   process.env.DATABASE_URL = url.toString()
   const db = await import("../app/lib/db.ts")
+  appPool = db.pool
   const credits = await import("../app/lib/credits.ts")
   const q = (text: string, values: unknown[] = []) => db.pool.query(text, values)
   const seed = async (user: string, delta: number, kind = "debit", at = new Date()) => {
     await q("INSERT INTO credit_ledger (user_id,delta_cents,kind,reason,created_at) VALUES ($1,$2,$3,'fixture',$4)", [user, delta, kind, at])
   }
-  try {
     await db.initDb()
     await t.test("anchors are idempotent and new accounts receive both plan allowances", async () => {
       await credits.ensureCreditAnchor("new")
@@ -111,17 +114,27 @@ test("credit ledger persistence and spending limits", { skip: !testUrl }, async 
       assert.equal((await q("SELECT id FROM runs WHERE id='quota-over'")).rowCount, 0)
     })
     await t.test("sandbox usage adds concurrently without losing seconds or charging negative time", async () => {
-      await q("INSERT INTO sandbox_usage (user_id,day,seconds) VALUES ('time',current_date-1,999)")
+      const day = (await q("SELECT current_date::text AS day")).rows[0].day
+      await q("INSERT INTO sandbox_usage (user_id,day,seconds) VALUES ('time',$1::date-1,999)", [day])
       assert.equal(await db.sandboxSecondsToday('time'), 0)
       await Promise.all(Array.from({ length: 10 }, () => db.addSandboxSeconds('time', 2.9)))
       await db.addSandboxSeconds('time', -10)
-      assert.equal(await db.sandboxSecondsToday('time'), 20)
+      const today = await db.sandboxSecondsToday('time')
+      const endDay = (await q("SELECT current_date::text AS day")).rows[0].day
+      if (endDay === day) assert.equal(today, 20)
+      // A midnight rollover may split charges across days; the total must still be exact.
+      assert.equal(Number((await q("SELECT sum(seconds) AS total FROM sandbox_usage WHERE user_id='time'")).rows[0].total), 1019)
       assert.equal(await db.sandboxSecondsToday('another-user'), 0)
-      assert.equal((await q("SELECT seconds FROM sandbox_usage WHERE user_id='time' AND day=current_date-1")).rows[0].seconds, 999)
+      assert.equal((await q("SELECT seconds FROM sandbox_usage WHERE user_id='time' AND day=$1::date-1", [day])).rows[0].seconds, 999)
     })
   } finally {
-    await db.pool.end()
-    await admin.query(`DROP SCHEMA "${schema}" CASCADE`)
-    await admin.end()
+    try {
+      await appPool?.end()
+      await admin.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`)
+    } finally {
+      await admin.end()
+      if (previousUrl === undefined) Reflect.deleteProperty(process.env, "DATABASE_URL")
+      else process.env.DATABASE_URL = previousUrl
+    }
   }
 })
