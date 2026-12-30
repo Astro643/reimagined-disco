@@ -8,7 +8,7 @@ import { uploadLimitBytes } from "../lib/upload-limits.ts"
 import { CONSOLE_PATH } from "./paths.ts"
 
 import {
-  CHAT_ID_KEY, CHAT_KEY, STORAGE_CHOICE_KEY, CHAT_OWNER_KEY, CONSENT_KEY, DEBIT_LABELS, FINAL, GIVE_UP_MS,
+  CHAT_ID_KEY, CHAT_KEY, STORAGE_CHOICE_KEY, CHAT_OWNER_KEY, CONSENT_KEY, FINAL, GIVE_UP_MS,
   GUEST_FREE, GUEST_IDEAS, IDEAS_ASK, IDEAS_DISCORD, IDEAS_TASK, LABELS, LEGACY_KEYS, MAX_ATTACH,
   MAX_CHAT_ITEMS, MAX_ITEMS, MODE_HINT_KEY, MODE_KEY, POLL_MS, SESSIONS_SHOWN,
   SLOW_API_MS, SLOW_POLL_MS, STORE_KEY,
@@ -18,6 +18,10 @@ import {
   type DiscordStatus, type Mode, type OpItem, type Popup, type PreviewData,
   type RunSession, type ScheduleItem, type View,
 } from "./console/shared.ts"
+import { artifactsView, artifactPreviewView } from "./console/artifacts-view.tsx"
+import { workspaceSearchView } from "./console/workspace-search-view.tsx"
+import { usageView } from "./console/usage-view.tsx"
+import { pluginsView } from "./console/plugins-view.tsx"
 import { startOnboarding } from "./console/onboarding.ts"
 import { SKILLS } from "./console/skills.ts"
 import { ICON, ic } from "./console/icons.tsx"
@@ -2066,34 +2070,6 @@ export const Console = clientEntry(import.meta.url, function Console(handle: Han
     </div>
   )
 
-  const workspaceSearchView = () => (
-    <div class="cx-page cx-workspace-search">
-      <h1 class="cx-page-h">Search workspace</h1>
-      <div class="cx-field" style={{ marginTop: "20px" }}>
-        {ic(ICON.search)}
-        <input type="search" aria-label="Search sessions and artifacts" placeholder="Search sessions and artifacts" maxLength={200} value={workspaceQuery} mix={on("input", (event) => updateWorkspaceQuery(event.currentTarget.value))} />
-      </div>
-      {workspaceSearchError ? <p role="alert">{workspaceSearchError} <button class="cx-btn-line" type="button" mix={on("click", () => void searchWorkspace(workspaceSearchRetryMore))}>Retry</button></p> : null}
-      <div class="cx-workspace-results" aria-live="polite" aria-busy={workspaceSearchLoading ? "true" : "false"}>
-        {workspaceResults.map((result) => (
-          <button key={result.entryType + ":" + result.id} class="cx-workspace-result" type="button" disabled={busy || chatBusy} mix={on("click", () => {
-            if (result.entryType === "artifact" && result.runId) openArtifact({ name: result.title, href: `/api/controller/agent/output/${encodeURIComponent(result.runId)}/${encodeURIComponent(result.id)}` })
-            else openRunSession({ id: result.id, prompt: result.prompt, title: result.title, status: result.status, kind: result.entryType === "chat" ? "chat" : result.entryType === "blueprint" ? "blueprint" : "agent", ts: result.ts })
-          })}>
-            <small>{result.entryType === "artifact" ? "Artifact" : result.entryType === "chat" ? "Conversation" : "Run"} · {stamp(result.ts)}</small>
-            <b>{result.title}</b>
-            <span>{result.snippet}</span>
-          </button>
-        ))}
-        {workspaceSearchLoading && !searchAt && !workspaceResults.length ? placeholder("Searching") : !workspaceResults.length && !workspaceSearchError ? <div class="cx-empty">
-          <b>{workspaceQuery.trim() ? "No matches" : "Nothing saved yet"}</b>
-          <p>{workspaceQuery.trim() ? "Try a shorter phrase or a filename." : "Your saved sessions and generated files will appear here."}</p>
-        </div> : null}
-      </div>
-      {workspaceCursor ? <button class="cx-btn-line" type="button" disabled={workspaceSearchLoading} mix={on("click", () => void searchWorkspace(true))}>Load more</button> : null}
-    </div>
-  )
-
   const cadenceOf = (d: Draft) => ({
     kind: d.kind,
     run_at: d.runAt,
@@ -2275,203 +2251,6 @@ export const Console = clientEntry(import.meta.url, function Console(handle: Han
           artPreview = { ...artPreview, text: "", loading: false, error: "Could not load this file. Try again." }; refresh()
         }
       })
-  }
-
-  const artifactsView = () => {
-    const list = artifactList()
-    return (
-      <div class="cx-page">
-        <h1 class="cx-page-h">Artifacts</h1>
-        <div class="cx-field" style={{ marginTop: "22px" }}>
-          {ic(ICON.search)}
-          <input type="search" placeholder="Search artifacts" aria-label="Search artifacts" maxLength={200} value={artSearch} mix={on("input", (event) => updateArtifactQuery(event.currentTarget.value))} />
-        </div>
-        <div class="cx-tools-bar">
-          <span class="grow" />
-          <button class="cx-iconpill" type="button" aria-label={artNewest ? "Sorted newest first. Switch to oldest first." : "Sorted oldest first. Switch to newest first."} title={artNewest ? "Newest first" : "Oldest first"} mix={on("click", () => { artNewest = !artNewest; clearTimeout(artifactsTimer); void loadArtifacts() })}>
-            {ic(ICON.filter)}
-          </button>
-          <div class="cx-viewtog" role="group" aria-label="Layout">
-            <button type="button" aria-label="Grid" aria-pressed={artLayout === "grid" ? "true" : "false"} mix={on("click", () => { artLayout = "grid"; refresh() })}>{ic(ICON.grid)}</button>
-            <button type="button" aria-label="List" aria-pressed={artLayout === "list" ? "true" : "false"} mix={on("click", () => { artLayout = "list"; refresh() })}>{ic(ICON.rows)}</button>
-          </div>
-        </div>
-        {list.length ? (
-          <div class={artLayout === "list" ? "cx-art-grid list" : "cx-art-grid"}>
-            {list.map((a) => {
-              const body = (
-                <>
-                  <span class="cx-art-ic">{ic(ICON.doc)}</span>
-                  <div>
-                    <b title={a.name}>{a.name}</b>
-                    <small>{fmtSize(a.size)} · {stamp(a.ts)}</small>
-                  </div>
-                </>
-              )
-              return a.href ? (
-                <button key={a.id} class="cx-art" type="button" mix={on("click", () => openArtifact(a))}>
-                  {body}
-                </button>
-              ) : (
-                <div key={a.id} class="cx-art">
-                  {body}
-                </div>
-              )
-            })}
-          </div>
-        ) : (
-          (artifactsLoading && !artifactsAt) || artifactsError ? null : <div class="cx-empty-big">
-            {ic(ICON.shapes)}
-            <h3>{artSearch.trim() ? "No matching artifacts" : "No artifacts"}</h3>
-            <p>Files Controller creates will appear here.</p>
-            <button class="cx-btn-dark" type="button" disabled={busy || chatBusy || uploading > 0} mix={on("click", startNewSession)}>
-              Create an artifact
-            </button>
-          </div>
-        )}
-        {artifactsLoading && !artifactsAt && !accountArtifacts.length ? placeholder("Loading artifacts") : null}
-        {artifactsError ? <p role="alert">{artifactsError} <button class="cx-btn-line" type="button" mix={on("click", () => void loadArtifacts(artifactsRetryMore))}>Retry</button></p> : null}
-        {artifactsCursor && !artifactsError ? <button class="cx-btn-line" type="button" disabled={artifactsLoading} mix={on("click", () => void loadArtifacts(true))}>Load more</button> : null}
-      </div>
-    )
-  }
-
-  const pluginsView = () => {
-    const query = connectorRequestKey(pluginSearch)
-    const matches = connectors.items
-      .filter((c) => !query || c.name.toLowerCase().includes(query) || c.slug.includes(query))
-      .filter((c) => pluginScope === "discover" || c.connected)
-      .filter((c) => pluginCat === "all" || (pluginCat === "common" ? c.common : !c.common))
-    const common = matches.filter((c) => c.common)
-    const more = matches.filter((c) => !c.common)
-    const card = (item: ConnectorItem) => {
-      const requestKey = connectorRequestKey(item.name)
-      return (
-        <article class="cx-card" key={item.slug}>
-          <span class="cx-card-ic" aria-hidden="true">{item.name.slice(0, 1)}</span>
-          <div>
-            <b>{item.name}{item.connected ? ic(ICON.check) : null}</b>
-            <p>{connectorBlurb(item)}</p>
-            {item.common && !item.connected ? <span class="cx-tag">Popular {ic(ICON.external)}</span> : null}
-          </div>
-          {item.connected ? (
-            <span class="cx-card-act ok text" title="Connected">{ic(ICON.check)}</span>
-          ) : !item.available ? (
-            item.connectable === false ? null : connectors.canRequest ? (
-              <button class="cx-card-act text" type="button" disabled={Boolean(connectorRequestPending) || requestedConnectors.has(requestKey)} aria-label={"Request connector: " + item.name} mix={on("click", () => void requestConnector(item.name))}>
-                {requestedConnectors.has(requestKey) ? "Requested" : connectorRequestPending === requestKey ? "Sending…" : "Request"}
-              </button>
-            ) : (
-              <span class="cx-card-act text">Trial</span>
-            )
-          ) : item.noAuth ? (
-            <span class="cx-card-act text">No sign-in</span>
-          ) : (
-            <a class="cx-card-act" href={"/settings/apps/connect?app=" + encodeURIComponent(item.slug)} aria-label={"Connect " + item.name}>
-              {ic(ICON.plus)}
-            </a>
-          )}
-        </article>
-      )
-    }
-    return (
-      <div class="cx-page">
-        <div class="cx-page-head">
-          <div>
-            <h1 class="cx-page-h">Connectors</h1>
-          </div>
-          <a class="cx-btn-dark" href="/settings?apps=1">
-            {ic(ICON.plug)}
-            Manage connectors
-          </a>
-        </div>
-        {pluginTab === "skills" ? null : (
-        <div class="cx-field">
-          {ic(ICON.search)}
-          <input type="search" placeholder="Search connectors" aria-label="Search connectors" value={pluginSearch} mix={on("input", (event) => { pluginSearch = event.currentTarget.value; refresh() })} />
-        </div>
-        )}
-        <div class="cx-chiprow">
-          <div class="cx-tabs" role="tablist" aria-label="Type">
-            <button type="button" role="tab" aria-selected={pluginTab === "plugins" ? "true" : "false"} mix={on("click", () => { pluginTab = "plugins"; refresh() })}>Connectors</button>
-            <button type="button" role="tab" aria-selected={pluginTab === "skills" ? "true" : "false"} mix={on("click", () => { pluginTab = "skills"; refresh() })}>Skills</button>
-          </div>
-          {pluginTab === "skills" ? null : (
-            <>
-          <span class="cx-sep" />
-          <div class="cx-tabs" role="tablist" aria-label="Scope">
-            <button type="button" role="tab" aria-selected={pluginScope === "discover" ? "true" : "false"} mix={on("click", () => { pluginScope = "discover"; refresh() })}>Discover</button>
-            <button type="button" role="tab" aria-selected={pluginScope === "installed" ? "true" : "false"} mix={on("click", () => { pluginScope = "installed"; refresh() })}>Installed</button>
-          </div>
-          <label class="cx-select">
-            <select aria-label="Category" mix={on("change", (event) => { pluginCat = event.currentTarget.value as typeof pluginCat; refresh() })}>
-              <option value="all" selected={pluginCat === "all"}>All categories</option>
-              <option value="common" selected={pluginCat === "common"}>Popular</option>
-              <option value="more" selected={pluginCat === "more"}>More connectors</option>
-            </select>
-            {ic(ICON.down)}
-          </label>
-            </>
-          )}
-        </div>
-        {pluginTab === "skills" ? (
-          <div class="cx-cards">
-            {SKILLS.map((skill) => (
-              <div key={skill.name} class="cx-card">
-                <div>
-                  <b>{skill.name}</b>
-                  <p>{skill.text}</p>
-                </div>
-                <button class="cx-btn-line" type="button" aria-label={"Use " + skill.name} mix={on("click", () => useSkill(skill.name))}>Use</button>
-              </div>
-            ))}
-          </div>
-        ) : (
-          <>
-            {connectors.state === "loading" && !connectors.items.length ? placeholder("Loading connectors") : null}
-            {connectors.state === "error" ? (
-              <div class="cx-empty-big">
-                {ic(ICON.sparkle)}
-                <h3>Could not load connectors</h3>
-                <p>Check your connection, then try again.</p>
-                <button class="cx-btn-dark" type="button" mix={on("click", () => void loadConnectors(true))}>Try again</button>
-              </div>
-            ) : null}
-            {connectors.state === "ready" && !connectors.enabled ? (
-              <div class="cx-empty-big">
-                {ic(ICON.sparkle)}
-                <h3>Connectors are not available yet</h3>
-                <p>Connected apps are switched off right now. Web search, code and file uploads still work.</p>
-              </div>
-            ) : null}
-            {common.length ? (
-              <>
-                <h2 class="cx-cat">Popular</h2>
-                <div class="cx-cards">{common.map(card)}</div>
-              </>
-            ) : null}
-            {more.length ? (
-              <>
-                <h2 class="cx-cat">More connectors</h2>
-                <div class="cx-cards">{more.map(card)}</div>
-              </>
-            ) : null}
-            {connectors.state === "ready" && connectors.enabled && !matches.length ? (
-              <div class="cx-empty-big">
-                {ic(ICON.plug)}
-                <h3>{pluginScope === "installed" ? "Nothing connected yet" : "No matching connectors"}</h3>
-                <p>{pluginScope === "installed" ? "Connect an app from Discover and it will show up here." : "Try a different search."}</p>
-              </div>
-            ) : null}
-            {connectorRequestMessage ? (
-              <p class="cp-empty" role={connectorRequestIsError ? "alert" : "status"}>
-                {connectorRequestMessage}
-              </p>
-            ) : null}
-          </>
-        )}
-      </div>
-    )
   }
 
   return () => {
@@ -2691,59 +2470,13 @@ export const Console = clientEntry(import.meta.url, function Console(handle: Han
                 </div>
               ) : null}
             </div>
-            {popup === "usage" ? (
-              <div class="cx-pop top-right" data-pop="" role="dialog" aria-label="Usage">
-                <h4>AI credits</h4>
-                <p class="cx-pop-note">Spending counts toward both the weekly and monthly limit.</p>
-                {credits ? (
-                  <>
-                    <div class="cx-pop-row"><span>This week</span><b>{centsMoney(credits.weekCents)} left</b></div>
-                    <div class="cx-pop-row"><span>This month</span><b>{centsMoney(credits.monthCents)} left</b></div>
-                    <div class="cx-pop-row"><span>Weekly grant</span><span>{centsMoney(credits.weeklyGrantCents)}</span></div>
-                    <div class="cx-pop-row"><span>Monthly grant</span><span>{centsMoney(credits.monthlyGrantCents)}</span></div>
-                    {credits.debits.length ? (
-                      <>
-                        <hr />
-                        <h4>Recent</h4>
-                        {credits.debits.slice(0, 6).map((d) => (
-                          <div class="cx-pop-row" key={String(d.created_at) + d.reason}>
-                            <span>{DEBIT_LABELS[d.reason] ?? d.reason}</span>
-                            <span>−{centsMoney(-d.delta_cents)} · {stamp(typeof d.created_at === "string" ? Date.parse(d.created_at) : d.created_at.getTime())}</span>
-                          </div>
-                        ))}
-                      </>
-                    ) : null}
-                  </>
-                ) : (
-                  <p>Loading balances…</p>
-                )}
-                <hr />
-                <a href="/plan" role="menuitem">Plans &amp; more compute</a>
-              </div>
-            ) : null}
+            {popup === "usage" ? usageView(credits) : null}
           </header>
           <div class="cx-body">
-            {view === "workspace-search" ? workspaceSearchView() : view === "automations" ? automationsView() : view === "artifacts" ? artifactsView() : view === "plugins" ? pluginsView() : homeView() /* new views branch in here */}
+            {view === "workspace-search" ? workspaceSearchView({ workspaceQuery, workspaceSearchError, workspaceSearchRetryMore, workspaceSearchLoading, workspaceResults, workspaceCursor, searchAt, busy, chatBusy, updateWorkspaceQuery, searchWorkspace, openArtifact, openRunSession, placeholder }) : view === "automations" ? automationsView() : view === "artifacts" ? artifactsView({ list: artifactList(), artSearch, artNewest, artLayout, artifactsLoading, artifactsAt, artifactsError, artifactsCursor, artifactsRetryMore, accountArtifacts, busy, chatBusy, uploading, updateArtifactQuery, toggleOrder: () => { artNewest = !artNewest; clearTimeout(artifactsTimer); void loadArtifacts() }, setLayout: (value) => { artLayout = value; refresh() }, openArtifact, startNewSession, loadArtifacts, placeholder }) : view === "plugins" ? pluginsView({ pluginSearch, pluginTab, pluginScope, pluginCat, connectors, connectorRequestPending, requestedConnectors, connectorRequestMessage, connectorRequestIsError, connectorRequestKey, requestConnector, loadConnectors, useSkill, placeholder, setSearch: (value) => { pluginSearch = value; refresh() }, setTab: (value) => { pluginTab = value; refresh() }, setScope: (value) => { pluginScope = value; refresh() }, setCategory: (value) => { pluginCat = value; refresh() } }) : homeView() /* new views branch in here */}
           </div>
         </div>
-        {artPreview ? (
-          <div class="cx-modal" role="dialog" aria-modal="true" aria-label={artPreview.name} mix={on("click", (event) => { if (event.target === event.currentTarget) { closeArtifact(); refresh() } })}>
-            <div class="cx-artview">
-              <header>
-                <b title={artPreview.name}>{artPreview.name}</b>
-                <span>
-                  <a class="cx-btn-dark" href={artPreview.href} download={artPreview.name}>Download</a>
-                  <button class="cx-ib" type="button" aria-label="Close" mix={on("click", () => { closeArtifact(); refresh() })}>{ic(ICON.x)}</button>
-                </span>
-              </header>
-              {artPreview.loading ? <p class="cx-artview-loading">Loading…</p> : artPreview.error ? <p role="alert">{artPreview.error} <button class="cx-btn-line" type="button" mix={on("click", () => { if (artPreview) openArtifact(artPreview) })}>Retry</button></p> : (
-                <pre>{artPreview.text.length > ART_PREVIEW_CAP
-                  ? artPreview.text.slice(0, ART_PREVIEW_CAP) + `\n\n… preview truncated — use Download for the full file (${artPreview.text.length.toLocaleString()} characters)`
-                  : artPreview.text}</pre>
-              )}
-            </div>
-          </div>
-        ) : null}
+        {artifactPreviewView(artPreview, closeArtifact, refresh, openArtifact, ART_PREVIEW_CAP)}
       </div>
     )
   }

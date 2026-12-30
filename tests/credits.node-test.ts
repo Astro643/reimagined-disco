@@ -54,3 +54,51 @@ describe("estimatePlanCents", () => {
     assert.ok(estimatePlanCents([], "free") > 0)
   })
 })
+
+describe("credit boundary regressions", () => {
+  it("renews exactly at the weekly boundary, not a millisecond before", () => {
+    const anchor = new Date("2026-01-01T12:30:00Z")
+    const boundary = new Date(anchor.getTime() + 7 * 86400000)
+    assert.equal(creditCycle(anchor, new Date(boundary.getTime() - 1)).weekStart.getTime(), anchor.getTime())
+    assert.equal(creditCycle(anchor, boundary).weekStart.getTime(), boundary.getTime())
+    assert.equal(creditCycle(anchor, new Date(boundary.getTime() + 1)).weekStart.getTime(), boundary.getTime())
+  })
+
+  it("clamps leap February and restores the original day in March", () => {
+    // Use local constructors because monthly cycles use calendar arithmetic in the server time zone.
+    const anchor = new Date(2024, 0, 31, 12)
+    const feb = new Date(2024, 1, 29, 12)
+    assert.equal(creditCycle(anchor, new Date(feb.getTime() - 1)).monthStart.getTime(), anchor.getTime())
+    assert.equal(creditCycle(anchor, feb).monthStart.getTime(), feb.getTime())
+    const march = new Date(2024, 2, 31, 12)
+    assert.equal(creditCycle(anchor, march).monthStart.getTime(), march.getTime())
+    assert.equal(creditCycle(anchor, new Date(2025, 1, 28, 12)).monthStart.getTime(), new Date(2025, 1, 28, 12).getTime())
+  })
+
+  it("does not mutate the anchor or move starts before it", () => {
+    const anchor = new Date("2026-01-31T00:00:00Z")
+    const before = anchor.getTime()
+    const cycle = creditCycle(anchor, new Date(before - 1000))
+    assert.equal(cycle.weekStart.getTime(), before)
+    assert.equal(cycle.monthStart.getTime(), before)
+    assert.equal(anchor.getTime(), before)
+  })
+
+  it("preserves integer-cent precision and credit adjustments", () => {
+    assert.equal(remainingCents(250, 249), 1)
+    assert.equal(remainingCents(250, 250), 0)
+    assert.equal(remainingCents(250, -5), 255)
+    assert.equal(creditExempt("", "trial"), true)
+    assert.equal(creditExempt(undefined, "free"), true)
+  })
+
+  it("estimates mixed tool premiums without charging unknown tools", () => {
+    const tools = ["sandbox_web_search", "sandbox_research", "sandbox_browse", "sandbox_exec", "http_request", "composio_execute", "composio_write", "unknown"]
+    const steps = tools.map(tool => ({ tool }))
+    const expected = 3 + 3 * tools.length + 4 + 50 + 30 + 15 + 1 + 1 + 1
+    assert.equal(estimatePlanCents(steps, "free"), expected)
+    assert.equal(estimatePlanCents(steps, "trial"), expected)
+    assert.equal(estimatePlanCents([]), 3)
+    assert.deepEqual(steps.map(step => step.tool), tools)
+  })
+})

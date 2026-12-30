@@ -275,6 +275,10 @@ not query the database because Prisma Postgres bills per query).
   (`readLimitedText`). State-changing `/api/controller/*` calls must be same-origin (router.ts).
 
 ## Tests
+- Console feature presentation lives in `ui/console/artifacts-view.tsx`, `workspace-search-view.tsx`, `plugins-view.tsx` and `usage-view.tsx`;
+  account-scoped fetching, cancellation and identity guards stay in the Console controller.
+- `tests/credit-ledger.node-test.ts` exercises real credit ledger transactions, concurrent debit/run limits and sandbox
+  usage accounting in an isolated schema via `WORKSPACE_TEST_DATABASE_URL` (the disposable CI database only).
 - `npm test` runs `remix test --type server` over `tests/**/*.test.ts` (`remix/test` + `remix/assert`), then Node's built-in runner over
   `tests/**/*.node-test.ts`: those four files lean on `node:test`'s global `mock` and fake timers and have not been ported. No database, no network.
   CI (`.github/workflows/ci.yml`) runs `typecheck` and `test` on every push.
