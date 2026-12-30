@@ -26,13 +26,17 @@ await initDb()
 createServer(async (req, res) => {
   const path = new URL(req.url ?? "/", "http://127.0.0.1:5174").pathname
   if (path === "/") { res.setHeader("Content-Type", "text/html"); res.end("<!doctype html><title>Cache journey harness</title>"); return }
-  const files: Record<string, string> = { "/cache.ts": "app/ui/console/cache.ts", "/indexed-db.ts": "app/ui/console/indexed-db.ts" }
+  const files: Record<string, string> = {
+    "/cache.ts": "app/ui/console/cache.ts",
+    "/indexed-db.ts": "app/ui/console/indexed-db.ts",
+    "/shared.ts": "app/ui/console/shared.ts",
+  }
   if (!files[path]) { res.writeHead(404).end(); return }
   try {
     const source = await readFile(files[path], "utf8")
     const output = ts.transpileModule(source, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext } }).outputText
     res.setHeader("Content-Type", "text/javascript")
     res.end(output)
-  } catch { res.writeHead(500).end() }
+  } catch (error) { console.error("[e2e harness] Could not serve " + path, error); res.writeHead(500).end() }
 }).listen(5174, "127.0.0.1")
 await import("../server.ts")

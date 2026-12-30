@@ -34,6 +34,12 @@ test("signup → real email token verification → free plan → provisioning �
   await page.getByRole("button", { name: "Start free", exact: true }).click()
   await expect(page).toHaveURL(/\/\?console=1/, { timeout: 30_000 })
   await page.getByRole("button", { name: "Skip", exact: true }).click()
+  await expect(page.getByRole("heading", { name: "Cookies and storage", exact: true })).toBeVisible()
+  // Provisioning may warm data in memory, but must not persist it before consent.
+  expect(await snapshots(page)).toHaveLength(0)
+  await page.getByRole("button", { name: "Accept all", exact: true }).click()
+  // A fresh page exercises the persisted storage choice and normal account-scoped list loading.
+  await page.reload()
   await expect.poll(async () => (await snapshots(page)).length).toBe(1)
   const saved = JSON.parse((await snapshots(page))[0])
   expect(saved["/api/controller/sessions"]).toBeDefined()

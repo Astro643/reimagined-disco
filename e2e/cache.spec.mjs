@@ -1,6 +1,14 @@
 import { test, expect } from "@playwright/test"
 
-async function harness(page) { await page.goto("http://127.0.0.1:5174/") }
+async function harness(page) {
+  // Fail with the missing dependency URL instead of a generic dynamic-import error.
+  for (const module of ["cache.ts", "indexed-db.ts", "shared.ts"]) {
+    const response = await page.request.get("http://127.0.0.1:5174/" + module)
+    expect(response.ok(), "cache harness must serve " + module).toBe(true)
+    expect(response.headers()["content-type"]).toContain("text/javascript")
+  }
+  await page.goto("http://127.0.0.1:5174/")
+}
 
 test("provisioned summaries survive a reload through real IndexedDB, not session storage", async ({ page }) => {
   await harness(page)
