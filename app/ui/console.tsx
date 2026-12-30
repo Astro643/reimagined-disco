@@ -8,16 +8,19 @@ import { uploadLimitBytes } from "../lib/upload-limits.ts"
 import { CONSOLE_PATH } from "./paths.ts"
 
 import {
-  CHAT_ID_KEY, CHAT_KEY, STORAGE_CHOICE_KEY, CHAT_OWNER_KEY, CONSENT_KEY, DEBIT_LABELS, FINAL, GIVE_UP_MS,
+  CHAT_ID_KEY, CHAT_KEY, STORAGE_CHOICE_KEY, CHAT_OWNER_KEY, CONSENT_KEY, FINAL, GIVE_UP_MS,
   GUEST_FREE, GUEST_IDEAS, IDEAS_ASK, IDEAS_DISCORD, IDEAS_TASK, LABELS, LEGACY_KEYS, MAX_ATTACH,
   MAX_CHAT_ITEMS, MAX_ITEMS, MODE_HINT_KEY, MODE_KEY, POLL_MS, SESSIONS_SHOWN,
   SLOW_API_MS, SLOW_POLL_MS, STORE_KEY,
-  STREAM_RETRY_MS, STREAM_SAFETY_POLL_MS, SESSION_RETRY_MS, TOOLS_KEY, centsMoney, connectorBlurb,
+  STREAM_RETRY_MS, STREAM_SAFETY_POLL_MS, SESSION_RETRY_MS, TOOLS_KEY, connectorBlurb,
   fmtSize, mergeRunStep, scheduleWhen, splitInterval, UNIT_MINUTES, DAY_LABELS, stamp,
   type Attachment, type ChatMsg, type ConnectorItem, type ConsoleViewer, type CreditInfo,
   type DiscordStatus, type Mode, type OpItem, type Popup, type PreviewData,
   type RunSession, type ScheduleItem, type View,
 } from "./console/shared.ts"
+import { artifactsView, artifactPreviewView } from "./console/artifacts-view.tsx"
+import { workspaceSearchView } from "./console/workspace-search-view.tsx"
+import { usageView } from "./console/usage-view.tsx"
 import { startOnboarding } from "./console/onboarding.ts"
 import { SKILLS } from "./console/skills.ts"
 import { ICON, ic } from "./console/icons.tsx"
@@ -2066,34 +2069,6 @@ export const Console = clientEntry(import.meta.url, function Console(handle: Han
     </div>
   )
 
-  const workspaceSearchView = () => (
-    <div class="cx-page cx-workspace-search">
-      <h1 class="cx-page-h">Search workspace</h1>
-      <div class="cx-field" style={{ marginTop: "20px" }}>
-        {ic(ICON.search)}
-        <input type="search" aria-label="Search sessions and artifacts" placeholder="Search sessions and artifacts" maxLength={200} value={workspaceQuery} mix={on("input", (event) => updateWorkspaceQuery(event.currentTarget.value))} />
-      </div>
-      {workspaceSearchError ? <p role="alert">{workspaceSearchError} <button class="cx-btn-line" type="button" mix={on("click", () => void searchWorkspace(workspaceSearchRetryMore))}>Retry</button></p> : null}
-      <div class="cx-workspace-results" aria-live="polite" aria-busy={workspaceSearchLoading ? "true" : "false"}>
-        {workspaceResults.map((result) => (
-          <button key={result.entryType + ":" + result.id} class="cx-workspace-result" type="button" disabled={busy || chatBusy} mix={on("click", () => {
-            if (result.entryType === "artifact" && result.runId) openArtifact({ name: result.title, href: `/api/controller/agent/output/${encodeURIComponent(result.runId)}/${encodeURIComponent(result.id)}` })
-            else openRunSession({ id: result.id, prompt: result.prompt, title: result.title, status: result.status, kind: result.entryType === "chat" ? "chat" : result.entryType === "blueprint" ? "blueprint" : "agent", ts: result.ts })
-          })}>
-            <small>{result.entryType === "artifact" ? "Artifact" : result.entryType === "chat" ? "Conversation" : "Run"} · {stamp(result.ts)}</small>
-            <b>{result.title}</b>
-            <span>{result.snippet}</span>
-          </button>
-        ))}
-        {workspaceSearchLoading && !searchAt && !workspaceResults.length ? placeholder("Searching") : !workspaceResults.length && !workspaceSearchError ? <div class="cx-empty">
-          <b>{workspaceQuery.trim() ? "No matches" : "Nothing saved yet"}</b>
-          <p>{workspaceQuery.trim() ? "Try a shorter phrase or a filename." : "Your saved sessions and generated files will appear here."}</p>
-        </div> : null}
-      </div>
-      {workspaceCursor ? <button class="cx-btn-line" type="button" disabled={workspaceSearchLoading} mix={on("click", () => void searchWorkspace(true))}>Load more</button> : null}
-    </div>
-  )
-
   const cadenceOf = (d: Draft) => ({
     kind: d.kind,
     run_at: d.runAt,
@@ -2275,65 +2250,6 @@ export const Console = clientEntry(import.meta.url, function Console(handle: Han
           artPreview = { ...artPreview, text: "", loading: false, error: "Could not load this file. Try again." }; refresh()
         }
       })
-  }
-
-  const artifactsView = () => {
-    const list = artifactList()
-    return (
-      <div class="cx-page">
-        <h1 class="cx-page-h">Artifacts</h1>
-        <div class="cx-field" style={{ marginTop: "22px" }}>
-          {ic(ICON.search)}
-          <input type="search" placeholder="Search artifacts" aria-label="Search artifacts" maxLength={200} value={artSearch} mix={on("input", (event) => updateArtifactQuery(event.currentTarget.value))} />
-        </div>
-        <div class="cx-tools-bar">
-          <span class="grow" />
-          <button class="cx-iconpill" type="button" aria-label={artNewest ? "Sorted newest first. Switch to oldest first." : "Sorted oldest first. Switch to newest first."} title={artNewest ? "Newest first" : "Oldest first"} mix={on("click", () => { artNewest = !artNewest; clearTimeout(artifactsTimer); void loadArtifacts() })}>
-            {ic(ICON.filter)}
-          </button>
-          <div class="cx-viewtog" role="group" aria-label="Layout">
-            <button type="button" aria-label="Grid" aria-pressed={artLayout === "grid" ? "true" : "false"} mix={on("click", () => { artLayout = "grid"; refresh() })}>{ic(ICON.grid)}</button>
-            <button type="button" aria-label="List" aria-pressed={artLayout === "list" ? "true" : "false"} mix={on("click", () => { artLayout = "list"; refresh() })}>{ic(ICON.rows)}</button>
-          </div>
-        </div>
-        {list.length ? (
-          <div class={artLayout === "list" ? "cx-art-grid list" : "cx-art-grid"}>
-            {list.map((a) => {
-              const body = (
-                <>
-                  <span class="cx-art-ic">{ic(ICON.doc)}</span>
-                  <div>
-                    <b title={a.name}>{a.name}</b>
-                    <small>{fmtSize(a.size)} · {stamp(a.ts)}</small>
-                  </div>
-                </>
-              )
-              return a.href ? (
-                <button key={a.id} class="cx-art" type="button" mix={on("click", () => openArtifact(a))}>
-                  {body}
-                </button>
-              ) : (
-                <div key={a.id} class="cx-art">
-                  {body}
-                </div>
-              )
-            })}
-          </div>
-        ) : (
-          (artifactsLoading && !artifactsAt) || artifactsError ? null : <div class="cx-empty-big">
-            {ic(ICON.shapes)}
-            <h3>{artSearch.trim() ? "No matching artifacts" : "No artifacts"}</h3>
-            <p>Files Controller creates will appear here.</p>
-            <button class="cx-btn-dark" type="button" disabled={busy || chatBusy || uploading > 0} mix={on("click", startNewSession)}>
-              Create an artifact
-            </button>
-          </div>
-        )}
-        {artifactsLoading && !artifactsAt && !accountArtifacts.length ? placeholder("Loading artifacts") : null}
-        {artifactsError ? <p role="alert">{artifactsError} <button class="cx-btn-line" type="button" mix={on("click", () => void loadArtifacts(artifactsRetryMore))}>Retry</button></p> : null}
-        {artifactsCursor && !artifactsError ? <button class="cx-btn-line" type="button" disabled={artifactsLoading} mix={on("click", () => void loadArtifacts(true))}>Load more</button> : null}
-      </div>
-    )
   }
 
   const pluginsView = () => {
@@ -2691,59 +2607,13 @@ export const Console = clientEntry(import.meta.url, function Console(handle: Han
                 </div>
               ) : null}
             </div>
-            {popup === "usage" ? (
-              <div class="cx-pop top-right" data-pop="" role="dialog" aria-label="Usage">
-                <h4>AI credits</h4>
-                <p class="cx-pop-note">Spending counts toward both the weekly and monthly limit.</p>
-                {credits ? (
-                  <>
-                    <div class="cx-pop-row"><span>This week</span><b>{centsMoney(credits.weekCents)} left</b></div>
-                    <div class="cx-pop-row"><span>This month</span><b>{centsMoney(credits.monthCents)} left</b></div>
-                    <div class="cx-pop-row"><span>Weekly grant</span><span>{centsMoney(credits.weeklyGrantCents)}</span></div>
-                    <div class="cx-pop-row"><span>Monthly grant</span><span>{centsMoney(credits.monthlyGrantCents)}</span></div>
-                    {credits.debits.length ? (
-                      <>
-                        <hr />
-                        <h4>Recent</h4>
-                        {credits.debits.slice(0, 6).map((d) => (
-                          <div class="cx-pop-row" key={String(d.created_at) + d.reason}>
-                            <span>{DEBIT_LABELS[d.reason] ?? d.reason}</span>
-                            <span>−{centsMoney(-d.delta_cents)} · {stamp(typeof d.created_at === "string" ? Date.parse(d.created_at) : d.created_at.getTime())}</span>
-                          </div>
-                        ))}
-                      </>
-                    ) : null}
-                  </>
-                ) : (
-                  <p>Loading balances…</p>
-                )}
-                <hr />
-                <a href="/plan" role="menuitem">Plans &amp; more compute</a>
-              </div>
-            ) : null}
+            {popup === "usage" ? usageView(credits) : null}
           </header>
           <div class="cx-body">
-            {view === "workspace-search" ? workspaceSearchView() : view === "automations" ? automationsView() : view === "artifacts" ? artifactsView() : view === "plugins" ? pluginsView() : homeView() /* new views branch in here */}
+            {view === "workspace-search" ? workspaceSearchView({ workspaceQuery, workspaceSearchError, workspaceSearchRetryMore, workspaceSearchLoading, workspaceResults, workspaceCursor, searchAt, busy, chatBusy, updateWorkspaceQuery, searchWorkspace, openArtifact, openRunSession, placeholder }) : view === "automations" ? automationsView() : view === "artifacts" ? artifactsView({ list: artifactList(), artSearch, artNewest, artLayout, artifactsLoading, artifactsAt, artifactsError, artifactsCursor, artifactsRetryMore, accountArtifacts, busy, chatBusy, uploading, updateArtifactQuery, toggleOrder: () => { artNewest = !artNewest; clearTimeout(artifactsTimer); void loadArtifacts() }, setLayout: (value) => { artLayout = value; refresh() }, openArtifact, startNewSession, loadArtifacts, placeholder }) : view === "plugins" ? pluginsView() : homeView() /* new views branch in here */}
           </div>
         </div>
-        {artPreview ? (
-          <div class="cx-modal" role="dialog" aria-modal="true" aria-label={artPreview.name} mix={on("click", (event) => { if (event.target === event.currentTarget) { closeArtifact(); refresh() } })}>
-            <div class="cx-artview">
-              <header>
-                <b title={artPreview.name}>{artPreview.name}</b>
-                <span>
-                  <a class="cx-btn-dark" href={artPreview.href} download={artPreview.name}>Download</a>
-                  <button class="cx-ib" type="button" aria-label="Close" mix={on("click", () => { closeArtifact(); refresh() })}>{ic(ICON.x)}</button>
-                </span>
-              </header>
-              {artPreview.loading ? <p class="cx-artview-loading">Loading…</p> : artPreview.error ? <p role="alert">{artPreview.error} <button class="cx-btn-line" type="button" mix={on("click", () => { if (artPreview) openArtifact(artPreview) })}>Retry</button></p> : (
-                <pre>{artPreview.text.length > ART_PREVIEW_CAP
-                  ? artPreview.text.slice(0, ART_PREVIEW_CAP) + `\n\n… preview truncated — use Download for the full file (${artPreview.text.length.toLocaleString()} characters)`
-                  : artPreview.text}</pre>
-              )}
-            </div>
-          </div>
-        ) : null}
+        {artifactPreviewView(artPreview, closeArtifact, refresh, openArtifact, ART_PREVIEW_CAP)}
       </div>
     )
   }
