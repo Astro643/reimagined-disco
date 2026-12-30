@@ -1,4 +1,6 @@
-// Deterministic fast lane: for high-confidence intents, build the agent plan
+// Legacy deterministic planner (retained for tests; not used for live routing).
+// fetchGuildEntities and fetchMemberName remain live helpers in this module.
+// For high-confidence intents, the legacy parser builds the agent plan
 // in code instead of asking a model. No LLM call, no hallucinated IDs — entity
 // names are resolved against the live guild (channels/roles/members/bans
 // fetched from the Discord API). Anything ambiguous or unparseable returns

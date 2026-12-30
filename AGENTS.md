@@ -1,6 +1,6 @@
 # Controller — unified Remix app
 
-Single Remix 3.5.0 app: marketing site + Console (Search, Computer, Automations, Artifacts, Connectors, Sessions, Usage) + agent backend
+Single Remix 3.5.0 app: marketing site + Console (Chat, Code, Search workspace, Automations, Artifacts, Connectors, Sessions, Usage) + agent backend
 (native Remix Request/Response routes under `app/actions/`).
 
 ## Commands
@@ -26,7 +26,7 @@ Single Remix 3.5.0 app: marketing site + Console (Search, Computer, Automations,
   replayed from cache; anything that depends on the signed-in user must not be added there.
   Console opens via `[data-open-console]` links or ⌘K;
   There is no dashboard page: `CONSOLE_PATH` (`/?console=1`, `ui/paths.ts`) is the home page with the Console
-  opened over it, and the `home` action requires a session, plan, verified email and finished onboarding for it.
+  opened over it, and the `home` action requires a session, plan, verified email, finished onboarding and the device provisioning cookie for it.
 - Auth: Better Auth (`app/lib/auth.ts`) — email+password, Postgres via the shared `pg`
   Pool (`pool` in `app/lib/db.ts`), `dash()` infra plugin for analytics. Email verification is sent at signup before
   plan selection when required (Maileroo, `app/lib/mail.ts`) and enforced on the Console address + API.
@@ -139,7 +139,7 @@ Single Remix 3.5.0 app: marketing site + Console (Search, Computer, Automations,
   Rules to keep true: the model never chooses whose account is used (always the run owner's ACTIVE connection, looked up
   server-side, passed as `connectedAccountId`); a tool's app is Composio's own record of the slug, checked against the
   plan's scope, not the slug's spelling; arguments are capped at 8000 characters; output is clipped to 6000.
-  Approval (`tool-rules.ts`): every `composio_execute` asks first UNLESS the slug is read-only (`isReadOnlyComposioSlug`:
+  Approval rules (`tool-rules.ts`) are inactive while `APPROVALS_ENABLED = false`. If enabled, every `composio_execute` asks first UNLESS the slug is read-only (`isReadOnlyComposioSlug`:
   the action starts with LIST/GET/FETCH/SEARCH/... and contains no write word; anything unrecognised counts as a write), and
   the card shows the real slug and arguments, never the model's label — this applies on every plan, Free included.
   Results taint the run (text others wrote). The
@@ -178,7 +178,7 @@ Single Remix 3.5.0 app: marketing site + Console (Search, Computer, Automations,
   chat all go through it; there is no hosted-LLM fallback. All llama-server calls send
   `response_format: json_object` unless `MODAL_LLM_JSON_MODE=off`. Eligible saved automations can bypass model planning; other requests that reach the planner go
   to the model. The old Discord fast lane is retired (the on-device agent was
-  removed; `app/lib/fastlane.ts` survives only for `fetchGuildEntities` and its unit
+  removed; `app/lib/fastlane.ts` retains the live `fetchGuildEntities` and `fetchMemberName` helpers plus legacy planner code and unit
   tests). `app/lib/intent.ts`'s classifier and `gate.ts`'s `discordScore()` still annotate
   each plan with `intent`/`intentConfidence`/`gateScore` for trajectory metadata only —
   they no longer route anything. Completed runs log
@@ -214,9 +214,9 @@ not query the database because Prisma Postgres bills per query).
     popular ones first, request-a-connector when the plan allows). The sidebar also lists **Sessions** — saved
     conversations (`kind: "chat"`, opened via `openChatSession`) and runs (`/api/controller/sessions`,
     rename/delete; deleting a chat also deletes the runs its messages reference).
-  - **Runs start immediately.** Search and Computer both post into the conversation and call `startGoal` →
+  - **Runs start immediately.** Chat and Code both post into the conversation and call `startGoal` →
     `/agent/preview` → `executePlan` with no plan card and no Run button; the run is marked `from: "chat"` +
-    `chatId` so `announceFinished` delivers its answer back into that thread (`answerFor` dedupes). Search sends
+    `chatId` so `announceFinished` delivers its answer back into that thread (`answerFor` dedupes). Chat sends
     `scope: "search"` (drops only `code`/the shell — Chat keeps browser, research and helpers on Trial);
     Code sends no restrictions (full toolset).
     The preview step still validates the plan, handles schedules (`scheduled`) and returns a clarifying `question`.
@@ -252,8 +252,8 @@ not query the database because Prisma Postgres bills per query).
   three; add a typeface → update `privacy.tsx`.
 - Pages (`app/pages/*`) must describe the CURRENT product. When the Console, plans, tools, limits or safety behaviour
   change, update `docs.tsx`, `about.tsx`, `home.tsx`, `plan.tsx`, `announcements.tsx`, `privacy.tsx`, `terms.tsx`,
-  `welcome.tsx`, `lib/knowledge.ts` and this file in the same change. Console names today: Search, Computer,
-  Automations, Artifacts, Connectors, Sessions, Usage (older pages said Ask / Cowork / Task / Chat / Teammates —
+  `welcome.tsx`, `lib/knowledge.ts` and this file in the same change. Console names today: Chat, Code, Search workspace,
+  Automations, Artifacts, Connectors, Sessions, Usage (older pages said Ask / Cowork / Task / Search / Computer / Teammates —
   do not reintroduce them).
 - Public pages and bot-facing text must not name or characterise AI model providers. Describe the agent's model
   generically ("the agent", "the model service that powers the agent"). Tools and infrastructure that handle user data
@@ -285,6 +285,8 @@ not query the database because Prisma Postgres bills per query).
   pass the database in (`LinkCodeStore`) instead of importing it.
 
 ## Sandboxes and usage caps
+- AI credits (`app/lib/credits.ts`): Trial grants $12 weekly and $50 monthly; Free grants $2.50 weekly and $10 monthly.
+  Priced actions debit both allowances, alongside the run and sandbox caps below.
 - Every run gets its *own* Modal sandbox (own network policy, nothing shared between people) and there is no limit on how
   many run at once. Modal reaps an idle box after its idle timeout; a reclaimed sandbox loses its files and the tool says so.
 - Caps (tier.ts, env-tunable): runs/day `FREE_RUNS_PER_DAY`=10, `TRIAL_RUNS_PER_DAY`=100; shell minutes/day
@@ -299,7 +301,7 @@ not query the database because Prisma Postgres bills per query).
   The in-memory `SandboxGate` (`lib/sandbox-gate.ts`) remains for tests.
 
 ## Future work (noted, not built)
-- Split `app/ui/console.tsx` (~2k lines) into smaller modules — repo health.
+- Continue decomposing `app/ui/console.tsx`; shared helpers and views already live in `app/ui/console/`.
 - Sandbox tools possibly Trial-only (sandbox_exec/browse gated to full-access plans) — revisit
   if Free egress/exec abuse or cost becomes a problem; today Free gets exec with a 30s cap and
   registry-only egress.
@@ -328,6 +330,8 @@ not query the database because Prisma Postgres bills per query).
   and verification emails are throttled in `controller.tsx` (Better Auth's own limiter does not see these calls).
 
 ## Onboarding and data controls
+- Finishing or skipping `/welcome` continues to `/provision`. The home action also requires the device
+  provisioning cookie; `/provision/done` completes this separately from account onboarding.
 - `/welcome` (`pages/welcome.tsx`): new accounts are redirected here from the Console address until
   `user."onboardedAt"` is set ("Open the Console" and "Skip setup" both set it). It has no site chrome, only the
   interactive steps: one card at a time on a dimmed screen with a deep-teal instruction box (`ui/tour.tsx` +
@@ -340,7 +344,7 @@ not query the database because Prisma Postgres bills per query).
   `user` row. If you add a table keyed by user, add it to `deleteAccountData` and to `exportPersonalData`.
 - `lib/plan-check.ts`: model-written plans are checked against the live server (channels and roles) before the person
   sees them; approval cards show real names via `nameMap`/`fetchMemberName`.
-- Fast lane keeps the person's capitalization for message text and names (`original()` in `fastlane.ts`), and quoted
+- The legacy fast-lane parser (tested but no longer used for live routing) keeps the person's capitalization for message text and names (`original()` in `fastlane.ts`), and quoted
   text is masked before looking for "and"/"then"/commas (`maskQuotes`).
 
 ## Account-wide artifacts and privacy cleanup

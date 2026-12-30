@@ -80,11 +80,24 @@ test("workspace search and automation persistence", { skip: !testUrl }, async (t
       assert.equal((await q("SELECT id FROM runs WHERE id='rollback-run'")).rowCount,0)
       assert.equal((await q("SELECT status FROM schedule_attempts WHERE id=$1",[attempt.id])).rows[0].status,"planning")
       await assert.rejects(store.createScheduledAgentRun(attempt.id,"bob","foreign-run","test",{}))
-      const removed = await store.beginScheduleAttempt(schedule,"manual:removed","manual")
-      await store.claimScheduleAttempt(removed.id,"alice")
+      const paused = await store.beginScheduleAttempt(schedule,"manual:paused","manual")
+      await store.claimScheduleAttempt(paused.id,"alice")
       await q("UPDATE schedules SET enabled=false WHERE id='s-a'")
+      try {
+        await store.createScheduledAgentRun(paused.id,"alice","paused-run","test",{})
+        assert.equal((await q("SELECT run_id FROM schedule_attempts WHERE id=$1",[paused.id])).rows[0].run_id,"paused-run")
+        assert.equal(await store.claimScheduledAttempt(schedule,new Date("2030-01-02T09:00:00Z")),null)
+        await q("UPDATE runs SET status='completed' WHERE id='paused-run'")
+      } finally {
+        await q("UPDATE schedules SET enabled=true WHERE id='s-a'")
+      }
+      await q(`INSERT INTO schedules (id,user_id,prompt,kind,run_at,tz,next_run_at) VALUES ('s-removed','alice','removed','daily','09:00','UTC','2030-01-01T09:00:00Z')`)
+      const removedSchedule = (await store.ownedSchedule("alice","s-removed"))!
+      const removed = await store.beginScheduleAttempt(removedSchedule,"manual:removed","manual")
+      await store.claimScheduleAttempt(removed.id,"alice")
+      await q("DELETE FROM schedules WHERE id='s-removed'")
       await assert.rejects(store.createScheduledAgentRun(removed.id,"alice","removed-run","test",{}))
-      await q("UPDATE schedules SET enabled=true WHERE id='s-a'")
+      assert.equal((await q("SELECT id FROM runs WHERE id='removed-run'")).rowCount,0)
     })
     await t.test("blueprint creation links the run and node rows before dispatch", async () => {
       const attempt = await store.beginScheduleAttempt(schedule,"manual:dag","manual")
