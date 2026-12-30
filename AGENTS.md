@@ -275,7 +275,7 @@ not query the database because Prisma Postgres bills per query).
   (`readLimitedText`). State-changing `/api/controller/*` calls must be same-origin (router.ts).
 
 ## Tests
-- Console feature presentation lives in `ui/console/artifacts-view.tsx`, `workspace-search-view.tsx` and `usage-view.tsx`;
+- Console feature presentation lives in `ui/console/artifacts-view.tsx`, `workspace-search-view.tsx`, `plugins-view.tsx` and `usage-view.tsx`;
   account-scoped fetching, cancellation and identity guards stay in the Console controller.
 - `tests/credit-ledger.node-test.ts` exercises real credit ledger transactions, concurrent debit/run limits and sandbox
   usage accounting in an isolated schema via `WORKSPACE_TEST_DATABASE_URL` (the disposable CI database only).
