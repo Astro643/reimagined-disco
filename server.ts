@@ -6,6 +6,8 @@ import { assertMailConfigured } from "./app/lib/mail.ts"
 import { expireTrials, initDb, pool, purgeStale, discordLinkFor, getPlanInfo, OPERATOR_USER_ID } from "./app/lib/db.ts"
 import { planKind } from "./app/lib/tier.ts"
 import { resumeRuns } from "./app/lib/runner.ts"
+import { installRunEventLog } from "./app/lib/run-event-log.ts"
+import { logError } from "./app/lib/errors.ts"
 import { resumeDagRuns } from "./app/lib/dag-runner.ts"
 import { sweepSchedules } from "./app/lib/scheduler.ts"
 import { assets } from "./app/assets.ts"
@@ -18,14 +20,19 @@ const port = Number.parseInt(process.env.PORT ?? "", 10) || 5173
 const PURGE_EVERY_MS = 60 * 60 * 1000
 
 const purge = () =>
-  Promise.all([purgeStale(), expireTrials()]).catch((error) =>
-    console.error("[purge] failed:", error),
-  )
+  Promise.all([purgeStale(), expireTrials()]).catch((error) => {
+    console.error("[purge] failed:", error)
+    void logError(null, "purge", error)
+  })
 
 // Scheduled Cowork runs: checked every minute. Each due schedule is claimed
 // atomically before it fires, so this is safe to run on every instance.
 const SCHEDULE_EVERY_MS = 60 * 1000
-const sweep = () => sweepSchedules().catch((error) => console.error("[schedules] sweep failed:", error))
+const sweep = () =>
+  sweepSchedules().catch((error) => {
+    console.error("[schedules] sweep failed:", error)
+    void logError(null, "schedules sweep", error)
+  })
 
 // Postgres can lag behind the web service on cold starts; retry init so auth
 // and runs recover without a manual restart.
@@ -53,11 +60,14 @@ async function boot() {
       return
     } catch (error) {
       console.error(`[boot] init attempt ${attempt} failed:`, error)
+      void logError(null, "boot init", error)
       await new Promise((r) => setTimeout(r, 5000))
     }
   }
   console.error("[boot] giving up on database init; auth and runs will fail until restart")
 }
+// Live progress events are mirrored to goal_kv so a stream reconnects across restarts.
+installRunEventLog()
 void boot()
 if (process.env.NODE_ENV === "production") {
   const operatorKey = process.env.AGENT_API_KEY

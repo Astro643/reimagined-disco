@@ -12,6 +12,8 @@ export interface SavedMessage {
   // conversation fetch an answer that had not arrived when it was last saved.
   runId?: string
   answerFor?: string
+  // An app the run needed but the person had not connected — kept so the Connect link survives reload.
+  connect?: { slug: string; name: string }
 }
 
 export const validChatId = (id: unknown): id is string => typeof id === "string" && /^chat_[A-Za-z0-9-]{8,59}$/.test(id)
@@ -28,6 +30,10 @@ export function cleanMessages(raw: unknown): SavedMessage[] {
     if (m.started === true) message.started = true
     if (typeof m.runId === "string" && m.runId.length <= 64) message.runId = m.runId
     if (typeof m.answerFor === "string" && m.answerFor.length <= 64) message.answerFor = m.answerFor
+    const connect = m.connect as { slug?: unknown; name?: unknown } | null | undefined
+    if (connect && typeof connect.slug === "string" && /^[a-z0-9_]{2,40}$/.test(connect.slug)) {
+      message.connect = { slug: connect.slug, name: typeof connect.name === "string" ? connect.name.slice(0, 60) : connect.slug }
+    }
     out.push(message)
   }
   return out

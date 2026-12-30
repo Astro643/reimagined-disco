@@ -8,6 +8,7 @@ import {
   MAX_STREAMS_PER_USER,
   releaseStream,
   resetRunEventsForTests,
+  seedRunEvents,
   sseFrame,
   subscribeRunEvents,
   type StampedEvent,
@@ -72,6 +73,36 @@ describe("run events", () => {
     const sub = subscribeRunEvents("r6", 0, () => {})
     assert.equal(sub.replay.length, FEED_BUFFER)
     assert.equal(sub.replay[0].seq, 11)
+  })
+})
+
+describe("seedRunEvents", () => {
+  it("replays persisted events and continues the sequence", () => {
+    const persisted: StampedEvent[] = [
+      { seq: 3, event: { type: "step_start", tool: "sandbox_exec", label: "run", index: 0 } },
+      { seq: 4, event: { type: "step_end", tool: "sandbox_exec", label: "run", ok: true, index: 0 } },
+    ]
+    seedRunEvents("seeded", persisted)
+    const sub = subscribeRunEvents("seeded", 0, () => {})
+    assert.deepEqual(sub.replay.map((s) => s.seq), [3, 4])
+    emitRunEvent("seeded", { type: "thinking" })
+    const late = subscribeRunEvents("seeded", 4, () => {})
+    assert.deepEqual(late.replay.map((s) => s.seq), [5])
+  })
+
+  it("does not overwrite a feed this process already has", () => {
+    emitRunEvent("live", { type: "thinking" })
+    seedRunEvents("live", [{ seq: 9, event: { type: "done", status: "completed" } }])
+    const sub = subscribeRunEvents("live", 0, () => {})
+    assert.equal(sub.replay.length, 1)
+    assert.equal(sub.finished, false)
+  })
+
+  it("marks a seeded tail that ended in done as finished", () => {
+    seedRunEvents("done-run", [{ seq: 8, event: { type: "done", status: "failed" } }])
+    const sub = subscribeRunEvents("done-run", 0, () => {})
+    assert.equal(sub.finished, true)
+    assert.equal(sub.replay[0].event.type, "done")
   })
 })
 

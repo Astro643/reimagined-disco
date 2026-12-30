@@ -114,9 +114,18 @@ Single Remix 3.5.0 app: marketing site + Console (Chat, Code, Search workspace, 
   output never goes down the stream (a failed step carries a 160-character reason). Console (`ui/console.tsx`, `watch()`)
   opens one `EventSource` per unfinished request, shows the current step under it, and drops to its old polling whenever a
   stream cannot connect (retry every 5s); with a healthy stream it polls only every 30s as a safety net. Limits: 6 open
-  streams per person. Like the approval wake-ups and the Steel gate, the feed lives in this process's memory, so a run on
-  another instance or a restart simply produces no live events and polling covers it (keep running a single instance).
-  Events and the SSE framing are covered in `tests/run-events.test.ts`.
+  streams per person. The feed lives in this process's memory, but `app/lib/run-event-log.ts` (installed at boot in
+  `server.ts`) mirrors each run's recent tail to `goal_kv` (`run_events:<id>`, debounced ~2.5s, flushed on `done`,
+  24h TTL) via the `setRunEventSink` hook; `streamRun` loads that tail and `seedRunEvents` restores it before
+  subscribing, so live progress survives a restart on a single instance. A run on another instance still produces no
+  live events and polling covers it (keep running a single instance). Events and the SSE framing (including seeding)
+  are covered in `tests/run-events.test.ts`.
+- Failure diagnosis + error log: `failRun` (`app/lib/runner.ts`) classifies the thrown error with
+  `diagnoseRunFailure` (`app/lib/failures.ts`, pure) into `result.diagnosis = {kind, detail}` and stores a friendly
+  `result.error`; `formatRun` exposes `error_kind`. `app/lib/errors.ts` keeps the last 20 failures per person in
+  `goal_kv` (`error_log:<userId>`, system-wide under `error_log:system`, 30d TTL) via `logError`/`recentErrors` —
+  wired into `failRun`, `resumeRuns`, boot init, the hourly purge and the schedule sweep; Settings shows them under
+  "Recent errors". Logging is always best-effort and must never break the failing path.
 - Connected apps (Composio): `composio_search_tools` + `composio_execute` (agent-tools.ts) let a run read and act in the
   person's own Gmail, GitHub, Calendar, Slack, Notion... The operator key has no person and gets none. Plan scope comes
   from `composioScope(actor)` in `lib/composio-config.ts` (no SDK): `null` = the whole Composio catalog, a slug list =
@@ -148,6 +157,10 @@ Single Remix 3.5.0 app: marketing site + Console (Chat, Code, Search workspace, 
   not a form, because a form post's redirect to Composio's sign-in would be blocked by `form-action 'self'`; it checks
   `Sec-Fetch-Site`). Account deletion removes every Composio connection first and stops (nothing deleted) if that fails;
   the data export lists connected app names. Tests: `tests/composio.test.ts`.
+  When a run's step fails with "<app> is not connected", the Console offers an inline Connect action instead of
+  sending the person hunting through Settings: `step_end` errors are matched in `ui/console/runs.ts` (`connectApp`
+  on the run item), chat runs get a Connect link on the announced answer (`ChatMsg.connect`), and other runs get a
+  hint button that opens `/settings/apps/connect?app=<slug>`.
   Full-catalog plans get a "connect another app" picker in Settings backed by a `<datalist>` of `toolkitCatalog()` (the
   whole Composio catalog, cached 10 min; the SDK's list response drops its cursor so it is one large-page fetch) plus a
   GET form to `/settings/apps/connect`. Scoped plans see one row per allowed app with Connect buttons instead.

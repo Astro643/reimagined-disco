@@ -13,7 +13,7 @@ import {
   MAX_CHAT_ITEMS, MAX_ITEMS, MODE_HINT_KEY, MODE_KEY, POLL_MS, SESSIONS_SHOWN,
   SLOW_API_MS, SLOW_POLL_MS, STORE_KEY,
   STREAM_RETRY_MS, STREAM_SAFETY_POLL_MS, SESSION_RETRY_MS, TOOLS_KEY, centsMoney, connectorBlurb,
-  fmtSize, mergeRunStep, scheduleWhen, splitInterval, UNIT_MINUTES, DAY_LABELS, stamp,
+  fmtSize, humanize, mergeRunStep, scheduleWhen, splitInterval, UNIT_MINUTES, DAY_LABELS, stamp,
   type Attachment, type ChatMsg, type ConnectorItem, type ConsoleViewer, type CreditInfo,
   type DiscordStatus, type Mode, type OpItem, type Popup, type PreviewData,
   type RunSession, type ScheduleItem, type View,
@@ -192,8 +192,9 @@ export const Console = clientEntry(import.meta.url, function Console(handle: Han
   const say = (message = "", isError = false, action?: { label: string; run: () => void } | null) => {
     hint = message
     hintIsError = isError
-    // Errors should end in a next step, not a dead end: an exhausted credit balance points at Usage.
-    hintAction = isError ? (action === undefined ? (/credit/i.test(message) ? { label: "View usage", run: () => togglePopup("usage") } : null) : action) : null
+    // Hints should end in a next step, not a dead end: an exhausted credit balance points at Usage,
+    // and callers may attach their own action to any hint (e.g. "Connect Gmail" after a run).
+    hintAction = action !== undefined ? action : isError && /credit/i.test(message) ? { label: "View usage", run: () => togglePopup("usage") } : null
   }
   const setDraft = (value: string) => {
     chatDraft = value
@@ -1254,6 +1255,7 @@ export const Console = clientEntry(import.meta.url, function Console(handle: Han
     saveChat,
     syncChat,
     hasUnsavedItems: () => itemsDirty,
+    appName: (slug: string) => connectors.items.find((c) => c.slug === slug)?.name ?? humanize(slug),
   })
   const { closeStream, watch, poll, streams, polledAt } = runs
 

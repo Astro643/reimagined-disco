@@ -22,6 +22,7 @@ import { deleteAccount, deleteRunHistory } from "../lib/account-data.ts"
 import { fetchGuildEntities } from "../lib/fastlane.ts"
 import { discordConfigured, inviteUrl } from "../lib/discord.ts"
 import { composioEnabled, composioScope } from "../lib/composio-config.ts"
+import { recentErrors } from "../lib/errors.ts"
 import { SettingsPage, meta as settingsMeta } from "../pages/settings.tsx"
 import { WelcomePage, meta as welcomeMeta } from "../pages/welcome.tsx"
 import { ProvisionPage, meta as provisionMeta } from "../pages/provision.tsx"
@@ -286,6 +287,7 @@ async function renderSettings(
         appsError={appsError}
         appCatalog={appCatalog}
         appCatalogOpen={appScope === null}
+        errors={await recentErrors(user.id).catch(() => [])}
         notice={notice}
         error={extra.error}
       />

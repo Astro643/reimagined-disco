@@ -365,6 +365,11 @@ details .ans p+p{margin-top:10px}
 .st-search .wl-label{flex:1 1 220px;min-width:0}
 .st-foot{margin-top:30px;padding-top:22px;border-top:1px solid var(--border);display:flex;flex-wrap:wrap;gap:10px 20px;align-items:center;justify-content:space-between}
 .st-foot .wl-note{margin:0}
+.st-errors{list-style:none;margin:14px 0 0;padding:0;display:grid;gap:10px}
+.st-errors li{padding:10px 12px;border:1px solid var(--border-soft);border-radius:10px;background:var(--surface)}
+.st-errors code{font-size:11px;color:var(--faint)}
+.st-errors li>span{margin-left:8px;font:500 12px var(--sans);color:var(--muted)}
+.st-errors p{margin:4px 0 0;font-size:13px;color:var(--ink);overflow-wrap:anywhere}
 @media (max-width:860px){.st-grid{grid-template-columns:1fr}}
 
 /* ---- onboarding: a dimmed screen, a black instruction box and one white card ---- */

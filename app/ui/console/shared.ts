@@ -71,6 +71,9 @@ export interface OpItem {
   from?: "chat"
   // Search has already put this run's answer into the conversation.
   told?: boolean
+  // A step failed because this app is not connected — offer an inline Connect action.
+  connectApp?: string
+  connectNotified?: boolean
 }
 
 export const mergeRunStep = (steps: RunStep[] | undefined, next: RunStep): RunStep[] => {
@@ -114,6 +117,14 @@ export interface ChatMsg {
   ts?: number
   runId?: string
   answerFor?: string
+  // An app the run needed but the person has not connected — rendered as a Connect link.
+  connect?: { slug: string; name: string }
+}
+
+// Last-resort label for a slug nobody gave a name: "my_app" -> "My app".
+export const humanize = (slug: string) => {
+  const words = slug.replace(/[_-]+/g, " ").trim()
+  return words ? words.charAt(0).toUpperCase() + words.slice(1) : slug
 }
 
 export interface DiscordStatus {

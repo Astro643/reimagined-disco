@@ -22,6 +22,8 @@ export interface SettingsPageProps {
   // True only when the connector scope is open to any catalog app; user plans are normally list-scoped.
   appCatalogOpen?: boolean
   appsError?: boolean
+  // Recent failures recorded for this account (runs, sweeps), newest first.
+  errors?: { ts: number; context: string; message: string }[]
   notice?: string
   error?: string
 }
@@ -201,8 +203,24 @@ export function SettingsPage(handle: Handle<SettingsPageProps>) {
               </form>
             </section>
 
+            {p.errors?.length ? (
+              <section class="wl-card st-wide" aria-labelledby="st-errors">
+                <CardHead id="st-errors" title="Recent errors" index="07" />
+                <p class="wl-note">{"The last few failures on your account. If something looks wrong, this is the first place to check."}</p>
+                <ul class="st-errors">
+                  {p.errors.slice(0, 8).map((entry) => (
+                    <li key={entry.ts + entry.context}>
+                      <code>{new Date(entry.ts).toLocaleString()}</code>
+                      <span>{entry.context}</span>
+                      <p>{entry.message}</p>
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            ) : null}
+
             <section class="wl-card wl-danger-zone st-wide" aria-labelledby="st-delete">
-              <CardHead id="st-delete" title="Delete account" index="07" />
+              <CardHead id="st-delete" title="Delete account" index="08" />
               <p>
                 {"Permanently deletes your account and its data, and cancels running work. Shared blueprints remain, and actions already taken are not undone."}
               </p>

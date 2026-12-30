@@ -30,6 +30,8 @@ import {
 } from "./subagent.ts"
 import { llmBackend } from "./modal-llm.ts"
 import { kvTryIncrement } from "./store.ts"
+import { logError } from "./errors.ts"
+import { diagnoseRunFailure } from "./failures.ts"
 import { compactMessages } from "./compact.ts"
 import { critiqueRun, MAX_CRITIC_RETRIES } from "./verify.ts"
 import { endRunBox, putFilesInBox, warmRunBox } from "./box.ts"
@@ -313,8 +315,13 @@ async function finishRun(runId: string, status: string, result: unknown) {
 
 async function failRun(runId: string, error: unknown) {
   console.error(`run ${runId} failed:`, error)
+  const diagnosis = diagnoseRunFailure(error)
+  // The raw cause would otherwise live only in the logs; keep it on the run row for support.
+  const run = await getRun(runId).catch(() => null)
+  void logError(run?.user_id ?? null, `run ${runId}`, error)
   await finishRun(runId, "failed", {
-    error: error instanceof Error ? error.message : String(error),
+    error: diagnosis.message,
+    diagnosis: { kind: diagnosis.kind, detail: diagnosis.detail },
   }).catch(() => {})
 }
 
@@ -327,7 +334,7 @@ async function runAgent(runId: string) {
   if (!run || run.status === "cancelled") return
   const plan = run.plan as AgentPlan | null
   if (!plan?.steps) {
-    await finishRun(runId, "failed", { error: "Missing agent plan." })
+    await failRun(runId, new Error("Missing agent plan."))
     return
   }
   const state = initialAgentState(run, plan)
@@ -833,5 +840,6 @@ export async function resumeRuns() {
     for (const run of await listResumableRuns()) startAgentRun(run.id)
   } catch (error) {
     console.error("run recovery failed:", error)
+    void logError(null, "run recovery", error)
   }
 }

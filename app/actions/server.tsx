@@ -61,10 +61,12 @@ import { resolveRunControl, startAgentRun } from "../lib/runner.ts"
 import {
   claimStream,
   releaseStream,
+  seedRunEvents,
   SSE_HEARTBEAT,
   sseFrame,
   subscribeRunEvents,
 } from "../lib/run-events.ts"
+import { loadRunEvents } from "../lib/run-event-log.ts"
 import { chatReply } from "../lib/replies.ts"
 import { guestHit } from "../lib/db.ts"
 import {
@@ -211,6 +213,7 @@ interface ResultShape {
   answer?: string
   summary?: string
   steps?: { label?: string; ok?: boolean; output?: string; detail?: string }[]
+  diagnosis?: { kind?: string; detail?: string }
 }
 
 function formatResult(result: unknown): string {
@@ -253,6 +256,7 @@ function formatRun(run: RunRow) {
     out.result = formatResult(result)
   } else if (run.status === "failed") {
     out.error = result?.error || "Something went wrong."
+    if (result?.diagnosis?.kind) out.error_kind = result.diagnosis.kind
   } else if (run.status === "cancelled") {
     out.result = "Cancelled by the user."
   }
@@ -885,6 +889,13 @@ export async function streamRun(context: { request: Request; params: { id: strin
   const after = Number.isFinite(lastId) && lastId > 0 ? Math.floor(lastId) : 0
   const encoder = new TextEncoder()
   let closeStream = () => {}
+
+  // A restart empties the in-memory feed; the persisted tail (run-event-log.ts) restores recent
+  // progress so the stream is not silent until the runner's next event. Skipped for finished runs.
+  if (!FINAL_RUN_STATUSES.has(run.status)) {
+    const persisted = await loadRunEvents(run.id)
+    if (persisted.length) seedRunEvents(run.id, persisted)
+  }
 
   const body = new ReadableStream<Uint8Array>({
     start(controller) {

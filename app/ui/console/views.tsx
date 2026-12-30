@@ -34,6 +34,11 @@ export function createViews(ctx: ConsoleViewCtx) {
       {ctx.messages().map((m, index) => (
         <div key={index} class={m.role === "user" ? "cp-msg user" : "cp-msg bot"}>
           {m.text}
+          {m.connect ? (
+            <a class="cp-hint-act" href={`/settings/apps/connect?app=${encodeURIComponent(m.connect.slug)}`}>
+              {"Connect " + m.connect.name}
+            </a>
+          ) : null}
         </div>
       ))}
       {ctx.chatBusy() ? <div class="cp-msg bot typing">…</div> : null}

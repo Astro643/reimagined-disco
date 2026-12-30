@@ -55,6 +55,15 @@ function feedFor(runId: string): Feed {
   return feed
 }
 
+// Optional sink notified for every stamped event, so a durable copy can live elsewhere
+// (run-event-log.ts flushes the recent tail to goal_kv). It runs on the runner's hot path:
+// it must stay cheap and must never throw into the run.
+let eventSink: ((runId: string, stamped: StampedEvent) => void) | null = null
+
+export function setRunEventSink(sink: ((runId: string, stamped: StampedEvent) => void) | null): void {
+  eventSink = sink
+}
+
 export function emitRunEvent(runId: string, event: RunEvent): void {
   const feed = feedFor(runId)
   const stamped: StampedEvent = { seq: ++feed.seq, event }
@@ -67,7 +76,34 @@ export function emitRunEvent(runId: string, event: RunEvent): void {
       feed.listeners.delete(listener) // a broken listener must never break the run that is publishing
     }
   }
+  if (eventSink) {
+    try {
+      eventSink(runId, stamped)
+    } catch {
+      // a broken sink must never break the run that is publishing
+    }
+  }
   if (event.type === "done") {
+    feed.finished = true
+    clearTimeout(feed.cleanup)
+    feed.cleanup = setTimeout(() => feeds.delete(runId), FEED_LINGER_MS)
+    feed.cleanup.unref?.()
+  }
+}
+
+// Seeds a feed that has not emitted anything in this process (seq 0) with events persisted
+// before a restart (run-event-log.ts). The feed's sequence continues from the persisted tail,
+// so a client's Last-Event-ID still replays correctly and new events keep increasing.
+export function seedRunEvents(runId: string, events: StampedEvent[]): void {
+  if (!events.length) return
+  const feed = feedFor(runId)
+  if (feed.seq !== 0) return // this process already has a newer feed; the persisted tail is stale
+  for (const stamped of events) {
+    feed.buffer.push(stamped)
+    if (stamped.seq > feed.seq) feed.seq = stamped.seq
+  }
+  if (feed.buffer.length > FEED_BUFFER) feed.buffer.splice(0, feed.buffer.length - FEED_BUFFER)
+  if (events[events.length - 1].event.type === "done") {
     feed.finished = true
     clearTimeout(feed.cleanup)
     feed.cleanup = setTimeout(() => feeds.delete(runId), FEED_LINGER_MS)

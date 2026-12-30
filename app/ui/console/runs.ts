@@ -23,7 +23,9 @@ export interface RunsDeps {
   patch: (id: string, change: Partial<OpItem>) => void
   save: () => void
   refresh: () => void
-  say: (message?: string, isError?: boolean) => void
+  say: (message?: string, isError?: boolean, action?: { label: string; run: () => void } | null) => void
+  // Display name for a connector slug ("gmail" -> "Gmail"), for connect suggestions.
+  appName: (slug: string) => string
   networkError: () => void
   scrollDown: () => void
   isGuest: () => boolean
@@ -152,6 +154,11 @@ export function createRuns(deps: RunsDeps) {
       const data = parse(event)
       const done = (getItems().find((entry) => entry.id === id)?.stepsDone ?? 0) + 1
       change({ stepsDone: done, live: data.ok === false ? `Step failed: ${text(data.error, 80) || text(data.label)}` : "" })
+      // A connector step that failed for want of a sign-in becomes an inline "Connect" offer.
+      const missing =
+        data.ok === false && typeof data.error === "string"
+          ? /"?([a-z0-9_]{2,40})"? is not connected/i.exec(data.error)?.[1]?.toLowerCase()
+          : undefined
       if (typeof data.index === "number") {
         const prev = getItems().find((entry) => entry.id === id)?.runSteps?.find((s) => s.index === data.index)
         patch(id, {
@@ -164,6 +171,7 @@ export function createRuns(deps: RunsDeps) {
           }),
         })
       }
+      if (missing) patch(id, { connectApp: missing })
     })
     source.addEventListener("approval", (event) => {
       const data = parse(event)
@@ -217,7 +225,13 @@ export function createRuns(deps: RunsDeps) {
           : item.status === "cancelled"
             ? "That was cancelled."
             : item.note || "That did not work out. Try asking again."
-      const entry: ChatMsg = { role: "assistant", text, ts: Date.now(), answerFor: item.id }
+      const entry: ChatMsg = {
+        role: "assistant",
+        text,
+        ts: Date.now(),
+        answerFor: item.id,
+        ...(item.connectApp ? { connect: { slug: item.connectApp, name: deps.appName(item.connectApp) } } : {}),
+      }
       deps.setMessages([...deps.getMessages(), entry].slice(-MAX_CHAT_ITEMS))
       deps.saveChat()
       deps.syncChat()
@@ -282,7 +296,20 @@ export function createRuns(deps: RunsDeps) {
                 approvalPending: false,
                 ...(FINAL.has(r.data.status) ? { live: "" } : {}),
               })
-              if (FINAL.has(r.data.status)) closeStream(item.id)
+              if (FINAL.has(r.data.status)) {
+                closeStream(item.id)
+                // Task runs have no chat message to carry the suggestion, so surface it as a hint.
+                // Chat runs get it inside the announced answer instead (announceFinished).
+                if (item.connectApp && !item.connectNotified && item.from !== "chat" && !deps.isGuest()) {
+                  const slug = item.connectApp
+                  const name = deps.appName(slug)
+                  patch(item.id, { connectNotified: true })
+                  say(`"${name}" is not connected.`, false, {
+                    label: `Connect ${name}`,
+                    run: () => window.location.assign(`/settings/apps/connect?app=${encodeURIComponent(slug)}`),
+                  })
+                }
+              }
             }
           } catch {}
         }),
