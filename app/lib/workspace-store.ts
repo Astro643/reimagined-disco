@@ -46,7 +46,7 @@ export async function claimScheduledAttempt(row: ScheduleRow, next: Date) {
   } catch (error) { await client.query("ROLLBACK").catch(() => {}); throw error }
   finally { client.release() }
 }
-// Lock the enabled schedule and pending attempt through creation and linkage. A deleted
+// Lock the schedule and pending attempt through creation and linkage. A deleted
 // schedule cannot dispatch, and a committed run can never be mislabeled as a launch failure.
 export async function withScheduledRun<T>(attemptId: string, userId: string, runId: string, kind: string, create: (client: import("pg").PoolClient) => Promise<T>): Promise<T> {
   const client = await pool.connect()
