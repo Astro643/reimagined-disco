@@ -315,14 +315,22 @@ export async function resumeDagRuns(ctxFor: (userId: string) => Promise<AgentToo
     )
     for (const row of rows) {
       if (activeDagRuns.has(row.id)) continue
-      const nodes = await listRunNodes(row.id)
-      if (!canResumeUnstartedBlueprint(nodes)) {
-        await finishRun(row.id, "failed", { nodes: Object.fromEntries(nodes.map((node) => [node.node_id, { ok: node.status === "ok", output: node.output, attempts: node.attempts, skipped: node.status === "skipped" }])) },
-          "Interrupted after steps started. Some actions may have completed; review their results before retrying.")
-        continue
-      }
-      const ctx = await ctxFor(row.user_id)
-      startDagRun(row.id, ctx)
+      // Reserve before the first await so normal dispatch cannot race classification.
+      activeDagRuns.add(row.id)
+      let dispatched = false
+      try {
+        const nodes = await listRunNodes(row.id)
+        if (!canResumeUnstartedBlueprint(nodes)) {
+          await finishRun(row.id, "failed", { nodes: Object.fromEntries(nodes.map((node) => [node.node_id, { ok: node.status === "ok", output: node.output, attempts: node.attempts, skipped: node.status === "skipped" }])) },
+            "Interrupted after steps started. Some actions may have completed; review their results before retrying.")
+          continue
+        }
+        const ctx = await ctxFor(row.user_id)
+        // Release and hand off synchronously; startDagRun owns the guard from here.
+        activeDagRuns.delete(row.id)
+        startDagRun(row.id, ctx)
+        dispatched = true
+      } finally { if (!dispatched) activeDagRuns.delete(row.id) }
     }
     if (rows.length < 100) return
     cursor = rows[rows.length - 1].id
