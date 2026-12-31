@@ -294,7 +294,11 @@ not query the database because Prisma Postgres bills per query).
   usage accounting in an isolated schema via `WORKSPACE_TEST_DATABASE_URL` (the disposable CI database only).
 - `npm test` runs `remix test --type server` over `tests/**/*.test.ts` (`remix/test` + `remix/assert`), then Node's built-in runner over
   `tests/**/*.node-test.ts`: those four files lean on `node:test`'s global `mock` and fake timers and have not been ported. No database, no network.
-  CI (`.github/workflows/ci.yml`) runs `typecheck` and `test` on every push.
+  CI (`.github/workflows/ci.yml`) runs `typecheck` and `test` on every push. Both CI jobs start disposable
+  PostgreSQL 16 via `compose.yaml` (`docker compose up -d --wait --wait-timeout 90`), with separate
+  `COMPOSE_PROJECT_NAME` values and `POSTGRES_DB` set to `controller_test` or `controller_e2e`.
+  The database port binds to loopback only; data lives in tmpfs, and always-run cleanup removes containers.
+  Node and Playwright still run on the runner; production deployment is unchanged.
 - They cover the security-critical pure logic: approval rules and approval-card text, Discord tool → API request
   building (and that IDs can't alter the path), private-address blocking, Discord signature checks and the `/link`
   command, link codes, client-IP/rate-limit/body-size/Origin helpers, email escaping, plan expiry, model-name check.
