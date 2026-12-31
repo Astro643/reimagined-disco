@@ -1,0 +1,20 @@
+# Disposable CI/test database only. This does not configure production PostgreSQL.
+# Each CI job sets its own POSTGRES_DB and COMPOSE_PROJECT_NAME.
+services:
+  postgres:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: test-only
+      POSTGRES_DB: ${POSTGRES_DB:-controller_test}
+    ports:
+      - "127.0.0.1:5432:5432"
+    # No persistent volume: every run gets a fresh database.
+    tmpfs:
+      - /var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d \"$$POSTGRES_DB\""]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 5s
