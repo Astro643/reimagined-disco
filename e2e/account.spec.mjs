@@ -40,7 +40,12 @@ test("signup → real email token verification → free plan → provisioning �
   await page.getByRole("button", { name: "Accept all", exact: true }).click()
   // A fresh page exercises the persisted storage choice and normal account-scoped list loading.
   await page.reload()
-  await expect.poll(async () => (await snapshots(page)).length).toBe(1)
+  // The snapshot is written as lists load; poll until the sessions entry has landed in it
+  // rather than asserting on whichever write happened to finish first.
+  await expect.poll(async () => {
+    const all = await snapshots(page)
+    return all.length > 0 && JSON.parse(all[0])["/api/controller/sessions"] !== undefined
+  }).toBe(true)
   const saved = JSON.parse((await snapshots(page))[0])
   expect(saved["/api/controller/sessions"]).toBeDefined()
   expect(Object.keys(saved).some(path => /artifacts|workspace\/search|credits|chats/.test(path))).toBe(false)
