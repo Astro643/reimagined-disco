@@ -99,8 +99,8 @@ export function pluginsView({ pluginSearch, pluginTab, pluginScope, pluginCat, c
         )}
         <div class="cx-chiprow">
           <div class="cx-tabs" role="tablist" aria-label="Type">
-            <button id="cx-connectors-tab" type="button" role="tab" aria-controls="cx-connectors-panel" tabIndex={pluginTab === "plugins" ? 0 : -1} aria-selected={pluginTab === "plugins" ? "true" : "false"} mix={[on("click", () => { setTab("plugins") }), on("keydown", onTypeKey)]}>Connectors</button>
-            <button id="cx-skills-tab" type="button" role="tab" aria-controls="cx-skills-panel" tabIndex={pluginTab === "skills" ? 0 : -1} aria-selected={pluginTab === "skills" ? "true" : "false"} mix={[on("click", () => { setTab("skills") }), on("keydown", onTypeKey)]}>Skills</button>
+            <button id="cx-connectors-tab" type="button" role="tab" aria-controls="cx-connectors-panel" tabIndex={pluginTab === "plugins" ? 0 : -1} aria-selected={pluginTab === "plugins" ? "true" : "false"} mix={[on("click", () => { setTab("plugins") }), on("keydown", (event) => onTypeKey(event))]}>Connectors</button>
+            <button id="cx-skills-tab" type="button" role="tab" aria-controls="cx-skills-panel" tabIndex={pluginTab === "skills" ? 0 : -1} aria-selected={pluginTab === "skills" ? "true" : "false"} mix={[on("click", () => { setTab("skills") }), on("keydown", (event) => onTypeKey(event))]}>Skills</button>
           </div>
           {pluginTab === "skills" ? null : (
             <>
