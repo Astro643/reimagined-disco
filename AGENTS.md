@@ -205,8 +205,8 @@ Single Remix 3.5.0 app: marketing site + Console (Chat, Code, Search workspace, 
 
 The `publish-image` CI job publishes to `ghcr.io/astro643/reimagined-disco` only on successful `main` pushes,
 after the unit, browser, and container jobs pass. It uses the repository-scoped `GITHUB_TOKEN` with
-`packages: write`, checks existing package visibility, and refuses non-private packages. New GHCR packages
-start private; the job verifies visibility after pushing. Full `sha-<commit>` tags identify revisions.
+`packages: write`, requires the existing intentionally public package, and verifies public visibility
+after pushing. Missing or non-public packages stop publishing; the workflow never changes visibility. Full `sha-<commit>` tags identify revisions.
 Only a run still at the current main tip updates `latest`. Pull requests never log in or publish.
 Render continues building from the repository Dockerfile unless separately configured to pull a registry image.
 

@@ -29,16 +29,16 @@ For a manual image build (optional; not required for this CI/Render workflow):
 docker build -t controller .
 ```
 
-## Private image publishing
+## Public image publishing
 
 After this configuration is merged, successful pushes to `main` publish to `ghcr.io/astro643/reimagined-disco`. The unit, browser, and production-container checks must all pass first. A failing browser journey prevents publishing even when the image itself builds.
 
 - Each revision gets a `sha-<full-commit-id>` tag. Prefer that tag or its registry digest when deploying a specific version.
 - `latest` updates only when the publishing commit is still the current `main` tip.
 - Pull requests and other branches cannot publish. The job uses `GITHUB_TOKEN`, not a separately stored personal access token, with `contents: read` and `packages: write` permissions.
-- GHCR creates new packages as private. Before pushing, the job rejects an existing public or internal package, and checks visibility again after the push. Do not change the package to public in GitHub package settings.
-- If publishing cannot access an existing package, grant this repository Actions access in that package's settings. Do not broaden package visibility to work around an access error.
+- The image package is intentionally public. The job requires an existing public package before pushing and verifies public visibility again after the push. It does not change visibility automatically. If the package is missing, create it and set its visibility to Public in GitHub package settings first.
+- If publishing cannot access an existing package, grant this repository Actions access in that package's settings. Keep the package public as intended, but fix repository access rather than adding broader token permissions.
 
 Find the image in the GitHub account's Packages section after the first successful publish. No image has been published merely by opening the configuration pull request.
 
-Render can keep building from the repository Dockerfile; GHCR provides a stored, versioned copy and does not switch Render to registry-based deployment. Pulling the private image from Render or another host requires separate registry credentials with package-read permission. Keep those credentials in the host's secret settings, never in the image or repository.
+Render can keep building from the repository Dockerfile; GHCR provides a stored, versioned copy and does not switch Render to registry-based deployment. The public image can be pulled without private-package credentials. Publishing still requires authentication. No production secrets or environment files should be included in this publicly downloadable image.
