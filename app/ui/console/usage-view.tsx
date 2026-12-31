@@ -1,7 +1,8 @@
 // Fresh, server-owned balances are supplied by the controller; never persisted here.
+import { on } from "remix/component"
 import { centsMoney, DEBIT_LABELS, stamp, type CreditInfo } from "./shared.ts"
 
-export function usageView(credits: CreditInfo | null) {
+export function usageView(credits: CreditInfo | null, state: { loading: boolean; error: string; updatedAt: number; retry: () => void }) {
   return (
               <div class="cx-pop top-right" data-pop="" role="dialog" aria-label="Usage">
                 <h4>AI credits</h4>
@@ -26,10 +27,13 @@ export function usageView(credits: CreditInfo | null) {
                     ) : null}
                   </>
                 ) : (
-                  <p>Loading balances…</p>
+                  state.loading ? <p role="status">Loading balances…</p> : null
                 )}
                 <hr />
-                <a href="/plan" role="menuitem">Plans &amp; more compute</a>
+                  {state.error ? <p role="alert">{state.error} <button class="cx-btn-line" type="button" disabled={state.loading} mix={on("click", state.retry)}>Retry</button></p> : null}
+                  {credits && state.loading ? <p role="status">Refreshing balances…</p> : null}
+                  {state.updatedAt ? <p class="cx-pop-note">Last updated {stamp(state.updatedAt)}</p> : null}
+                  <a href="/plan" role="menuitem">Plans &amp; more compute</a>
               </div>
 
   )

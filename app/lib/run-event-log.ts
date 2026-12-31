@@ -6,6 +6,7 @@
 // Best-effort throughout: polling the status endpoint remains the source of truth.
 
 import { kvGet, kvSet } from "./store.ts"
+import { createEventTailWriter } from "./event-tail.ts"
 import { setRunEventSink, type StampedEvent } from "./run-events.ts"
 
 // Matches FEED_BUFFER in run-events.ts: only the recent tail is worth replaying.
@@ -14,6 +15,10 @@ const FLUSH_MS = 2_500
 const TTL_SECONDS = 24 * 60 * 60
 
 const keyFor = (runId: string) => `run_events:${runId}`
+const appendTail = createEventTailWriter(
+  (runId) => kvGet<StampedEvent[]>(keyFor(runId)),
+  (runId, events) => kvSet(keyFor(runId), events, { ex: TTL_SECONDS }),
+)
 
 interface Pending {
   events: StampedEvent[]
@@ -28,7 +33,7 @@ async function flush(runId: string) {
   pending.delete(runId)
   clearTimeout(entry.timer)
   try {
-    await kvSet(keyFor(runId), entry.events, { ex: TTL_SECONDS })
+    await appendTail(runId, entry.events)
   } catch {
     // Live progress is best-effort; the status poll covers a missed flush.
   }

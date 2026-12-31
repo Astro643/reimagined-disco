@@ -94,16 +94,22 @@ export function emitRunEvent(runId: string, event: RunEvent): void {
 // Seeds a feed that has not emitted anything in this process (seq 0) with events persisted
 // before a restart (run-event-log.ts). The feed's sequence continues from the persisted tail,
 // so a client's Last-Event-ID still replays correctly and new events keep increasing.
-export function seedRunEvents(runId: string, events: StampedEvent[]): void {
-  if (!events.length) return
+export function seedRunEvents(runId: string, events: StampedEvent[], sequenceFloor = 0): void {
+  if (!events.length && !sequenceFloor) return
   const feed = feedFor(runId)
-  if (feed.seq !== 0) return // this process already has a newer feed; the persisted tail is stale
+  if (feed.seq !== 0) {
+    // A stream may have seeded the buffer before recovery; preserve it but still advance IDs.
+    feed.seq = Math.max(feed.seq, sequenceFloor)
+    return
+  }
   for (const stamped of events) {
     feed.buffer.push(stamped)
     if (stamped.seq > feed.seq) feed.seq = stamped.seq
   }
   if (feed.buffer.length > FEED_BUFFER) feed.buffer.splice(0, feed.buffer.length - FEED_BUFFER)
-  if (events[events.length - 1].event.type === "done") {
+  // Recovery skips ahead of the old process's unflushed IDs, including when its tail could not be read.
+  feed.seq = Math.max(feed.seq, sequenceFloor)
+  if (events.at(-1)?.event.type === "done") {
     feed.finished = true
     clearTimeout(feed.cleanup)
     feed.cleanup = setTimeout(() => feeds.delete(runId), FEED_LINGER_MS)

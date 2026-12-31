@@ -19,7 +19,8 @@ const requiresApproval: typeof ruleRequiresApproval = (tool, args, ctx) => APPRO
 import { generateAgentTurn, TOOL_TOGGLES, uploadPath, type ToolToggle, MAX_AGENT_TURNS, MAX_PARALLEL_CALLS, type AgentMessage, type AgentPlan, type AgentTodos, type AgentTurn } from "./agent.ts"
 import { deriveTodos, extractFacts, mergeScratchpad } from "./run-memory.ts"
 import { registerRunBridge, unregisterRunBridge } from "./run-bridge.ts"
-import { emitRunEvent } from "./run-events.ts"
+import { emitRunEvent, seedRunEvents } from "./run-events.ts"
+import { loadRunEvents } from "./run-event-log.ts"
 import { appsForPlanning } from "./composio-config.ts"
 import {
   SUBAGENT_DAILY_LIMIT,
@@ -325,13 +326,18 @@ async function failRun(runId: string, error: unknown) {
   }).catch(() => {})
 }
 
+const activeAgentRuns = new Set<string>()
 export function startAgentRun(runId: string) {
+  if (activeAgentRuns.has(runId)) return
+  activeAgentRuns.add(runId)
   void runAgent(runId).catch((error) => failRun(runId, error))
+    .catch((error) => console.error("Could not persist run failure; recovery will retry:", error))
+    .finally(() => activeAgentRuns.delete(runId))
 }
 
 async function runAgent(runId: string) {
   const run = await getRun(runId)
-  if (!run || run.status === "cancelled") return
+  if (!run || !["processing", "awaiting_approval"].includes(run.status)) return
   const plan = run.plan as AgentPlan | null
   if (!plan?.steps) {
     await failRun(runId, new Error("Missing agent plan."))
@@ -833,13 +839,18 @@ async function runAgent(runId: string) {
   }
 }
 
-// Runs once at server boot: anything still in flight rejoins the pipeline. Agent runs resume from their persisted
+// Reconciles at boot and periodically: unfinished runs rejoin the pipeline. Agent runs resume from their persisted
 // message/step state, including a pending approval wait.
 export async function resumeRuns() {
   try {
-    for (const run of await listResumableRuns()) startAgentRun(run.id)
+    for (const run of await listResumableRuns()) {
+      if (activeAgentRuns.has(run.id)) continue
+      seedRunEvents(run.id, await loadRunEvents(run.id), Date.now() * 1000)
+      startAgentRun(run.id)
+    }
   } catch (error) {
     console.error("run recovery failed:", error)
     void logError(null, "run recovery", error)
+    throw error // Let boot retry a failed scan instead of silently abandoning recovery.
   }
 }

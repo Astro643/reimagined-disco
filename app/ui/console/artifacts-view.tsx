@@ -75,10 +75,10 @@ export function artifactsView({
           (artifactsLoading && !artifactsAt) || artifactsError ? null : <div class="cx-empty-big">
             {ic(ICON.shapes)}
             <h3>{artSearch.trim() ? "No matching artifacts" : "No artifacts"}</h3>
-            <p>Files Controller creates will appear here.</p>
-            <button class="cx-btn-dark" type="button" disabled={busy || chatBusy || uploading > 0} mix={on("click", startNewSession)}>
-              Create an artifact
-            </button>
+              <p>{artSearch.trim() ? "Try another search or clear it to see all artifacts." : "Files Controller creates will appear here."}</p>
+              {artSearch.trim() ? <button class="cx-btn-dark" type="button" mix={on("click", () => updateArtifactQuery(""))}>Clear search</button> : (
+                <button class="cx-btn-dark" type="button" disabled={busy || chatBusy || uploading > 0} mix={on("click", startNewSession)}>Start a session</button>
+              )}
           </div>
         )}
         {artifactsLoading && !artifactsAt && !accountArtifacts.length ? placeholder("Loading artifacts") : null}

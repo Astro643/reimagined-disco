@@ -127,6 +127,40 @@ test("workspace search and automation persistence", { skip: !testUrl }, async (t
       await queueScheduleRun(schedule,"manual:recover-dispatch","manual",false)
       assert.equal((await q("SELECT count(*)::int AS n FROM schedule_attempts WHERE request_key='manual:recover-dispatch'")).rows[0].n,1)
     })
+    await t.test("expired planners are fenced out of agent and blueprint dispatch", async () => {
+      const attempt = await store.beginScheduleAttempt(schedule,"manual:expired-planner","manual")
+      assert.equal(await store.claimScheduleAttempt(attempt.id,"alice","old-worker"),true)
+      await q("UPDATE schedule_attempts SET updated_at=now()-interval '16 minutes' WHERE id=$1",[attempt.id])
+      assert.equal(await store.recoverPlanningScheduleAttempts(),1)
+      assert.equal(await store.claimScheduleAttempt(attempt.id,"alice","new-worker"),true)
+      await store.finishScheduleAttempt(attempt.id,"alice","failed","old worker",null,null,"old-worker")
+      assert.equal((await q("SELECT status FROM schedule_attempts WHERE id=$1",[attempt.id])).rows[0].status,"planning")
+      await assert.rejects(store.createScheduledAgentRun(attempt.id,"alice","stale-agent","test",{},"old-worker"))
+      const blueprint = { id:"bp",key:"fenced",version:1,definition:{nodes:[{id:"step"}]} } as Parameters<typeof dag.createRun>[1]
+      await assert.rejects(dag.createRun("alice",blueprint,{},attempt.id,"old-worker"))
+      await store.createScheduledAgentRun(attempt.id,"alice","recovered-agent","test",{},"new-worker")
+      await q("UPDATE schedule_attempts SET updated_at=now()-interval '16 minutes' WHERE id=$1",[attempt.id])
+      assert.equal(await store.recoverPlanningScheduleAttempts(),0)
+      assert.equal((await q("SELECT run_id FROM schedule_attempts WHERE id=$1",[attempt.id])).rows[0].run_id,"recovered-agent")
+      await q("UPDATE runs SET status='completed' WHERE id='recovered-agent'")
+    })
+    await t.test("manual queued attempts recover while paused; automatic attempts wait", async () => {
+      const manual = await store.beginScheduleAttempt(schedule,"manual:paused-recovery","manual")
+      const automatic = await store.beginScheduleAttempt(schedule,"scheduled:paused-recovery","scheduled")
+      await q("UPDATE schedules SET enabled=false WHERE id='s-a'")
+      try {
+        const queued = await store.queuedScheduleAttempts()
+        assert.ok(queued.some(row=>row.attempt_id===manual.id))
+        assert.ok(!queued.some(row=>row.attempt_id===automatic.id))
+      } finally { await q("UPDATE schedules SET enabled=true WHERE id='s-a'") }
+    })
+    await t.test("a failed resumable-run scan propagates for automatic retry", async () => {
+      const { resumeRuns } = await import("../app/lib/runner.ts")
+      const original = db.pool.query
+      db.pool.query = (() => Promise.reject(new Error("recovery scan unavailable"))) as typeof db.pool.query
+      try { await assert.rejects(resumeRuns(), (error: unknown) => error instanceof Error && (error.message.includes("recovery scan unavailable") || (error.cause instanceof Error && error.cause.message.includes("recovery scan unavailable")))) }
+      finally { db.pool.query = original }
+    })
     await t.test("scheduled cadence advancement and receipt use one claim", async () => {
       const claimed = await Promise.all([store.claimScheduledAttempt(schedule,new Date("2030-01-02T09:00:00Z")),store.claimScheduledAttempt(schedule,new Date("2030-01-02T09:00:00Z"))])
       assert.equal(claimed.filter(Boolean).length,1)

@@ -84,6 +84,7 @@ export async function createRun(
   blueprint: DagBlueprintRow,
   inputs: Record<string, unknown>,
   scheduleAttemptId?: string,
+  schedulePlanningToken?: string,
 ): Promise<DagRunRow> {
   const id = crypto.randomUUID()
   const insert = async (client: Pick<import("pg").PoolClient,"query">) => {
@@ -97,7 +98,7 @@ export async function createRun(
     }
     return mapRun(created.rows[0])
   }
-  if (scheduleAttemptId) return withScheduledRun(scheduleAttemptId,userId,id,"blueprint",insert)
+  if (scheduleAttemptId) return withScheduledRun(scheduleAttemptId,userId,id,"blueprint",insert,schedulePlanningToken ?? null)
   return withAccountWrite(userId, insert)
 }
 

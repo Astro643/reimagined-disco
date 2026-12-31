@@ -32,6 +32,17 @@ export function pluginsView({ pluginSearch, pluginTab, pluginScope, pluginCat, c
   connectorRequestKey, requestConnector, loadConnectors, useSkill, placeholder,
   setSearch, setTab, setScope, setCategory,
 }: PluginsViewProps) {
+    const onTypeKey = (event: KeyboardEvent) => {
+      const current = pluginTab === "plugins" ? 0 : 1
+      const next = event.key === "ArrowRight" ? (current + 1) % 2
+        : event.key === "ArrowLeft" ? (current + 1) % 2
+        : event.key === "Home" ? 0 : event.key === "End" ? 1 : null
+      if (next === null) return
+      event.preventDefault()
+      const button = event.currentTarget as HTMLButtonElement
+      button.parentElement?.querySelectorAll<HTMLButtonElement>('[role="tab"]')[next]?.focus()
+      setTab(next === 0 ? "plugins" : "skills")
+    }
     const query = connectorRequestKey(pluginSearch)
     const matches = connectors.items
       .filter((c) => !query || c.name.toLowerCase().includes(query) || c.slug.includes(query))
@@ -88,15 +99,15 @@ export function pluginsView({ pluginSearch, pluginTab, pluginScope, pluginCat, c
         )}
         <div class="cx-chiprow">
           <div class="cx-tabs" role="tablist" aria-label="Type">
-            <button type="button" role="tab" aria-selected={pluginTab === "plugins" ? "true" : "false"} mix={on("click", () => { setTab("plugins") })}>Connectors</button>
-            <button type="button" role="tab" aria-selected={pluginTab === "skills" ? "true" : "false"} mix={on("click", () => { setTab("skills") })}>Skills</button>
+            <button id="cx-connectors-tab" type="button" role="tab" aria-controls="cx-connectors-panel" tabIndex={pluginTab === "plugins" ? 0 : -1} aria-selected={pluginTab === "plugins" ? "true" : "false"} mix={[on("click", () => { setTab("plugins") }), on("keydown", (event) => onTypeKey(event))]}>Connectors</button>
+            <button id="cx-skills-tab" type="button" role="tab" aria-controls="cx-skills-panel" tabIndex={pluginTab === "skills" ? 0 : -1} aria-selected={pluginTab === "skills" ? "true" : "false"} mix={[on("click", () => { setTab("skills") }), on("keydown", (event) => onTypeKey(event))]}>Skills</button>
           </div>
           {pluginTab === "skills" ? null : (
             <>
           <span class="cx-sep" />
-          <div class="cx-tabs" role="tablist" aria-label="Scope">
-            <button type="button" role="tab" aria-selected={pluginScope === "discover" ? "true" : "false"} mix={on("click", () => { setScope("discover") })}>Discover</button>
-            <button type="button" role="tab" aria-selected={pluginScope === "installed" ? "true" : "false"} mix={on("click", () => { setScope("installed") })}>Installed</button>
+          <div class="cx-tabs" role="group" aria-label="Scope">
+            <button type="button" aria-pressed={pluginScope === "discover" ? "true" : "false"} mix={on("click", () => { setScope("discover") })}>Discover</button>
+            <button type="button" aria-pressed={pluginScope === "installed" ? "true" : "false"} mix={on("click", () => { setScope("installed") })}>Installed</button>
           </div>
           <label class="cx-select">
             <select aria-label="Category" mix={on("change", (event) => { setCategory(event.currentTarget.value as PluginCategory) })}>
@@ -109,7 +120,7 @@ export function pluginsView({ pluginSearch, pluginTab, pluginScope, pluginCat, c
             </>
           )}
         </div>
-        {pluginTab === "skills" ? (
+          <div id="cx-skills-panel" role="tabpanel" aria-labelledby="cx-skills-tab" hidden={pluginTab !== "skills"} tabIndex={0}>
           <div class="cx-cards">
             {SKILLS.map((skill) => (
               <div key={skill.name} class="cx-card">
@@ -121,8 +132,8 @@ export function pluginsView({ pluginSearch, pluginTab, pluginScope, pluginCat, c
               </div>
             ))}
           </div>
-        ) : (
-          <>
+          </div>
+          <div id="cx-connectors-panel" role="tabpanel" aria-labelledby="cx-connectors-tab" hidden={pluginTab !== "plugins"} tabIndex={0}>
             {connectors.state === "loading" && !connectors.items.length ? placeholder("Loading connectors") : null}
             {connectors.state === "error" ? (
               <div class="cx-empty-big">
@@ -168,8 +179,7 @@ export function pluginsView({ pluginSearch, pluginTab, pluginScope, pluginCat, c
                 ) : null}
               </p>
             ) : null}
-          </>
-        )}
+          </div>
       </div>
     )
   }

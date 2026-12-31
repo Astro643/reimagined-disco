@@ -162,6 +162,9 @@ export const Console = clientEntry(import.meta.url, function Console(handle: Han
   // AI-credit balances for the Usage pill; refetched while runs are live so the numbers tick down.
   let credits: CreditInfo | null = null
   let creditsAt = 0
+  let creditsLoading = false
+  let creditsError = ""
+  let creditsRequest = 0
   let fileInput: HTMLInputElement | undefined
   let codeDraft = ""
   let codeError = ""
@@ -615,17 +618,22 @@ export const Console = clientEntry(import.meta.url, function Console(handle: Han
   }
 
   const loadCredits = async () => {
-    if (isGuest) return
-    const stamp = consoleCache.ticket()
+    if (isGuest || creditsLoading) return
+    const identity = consoleCache.ticket()
+    const request = ++creditsRequest
+    creditsLoading = true
+    creditsError = ""
+    refresh()
+    const current = () => request === creditsRequest && !handle.signal.aborted && consoleCache.sameIdentity(identity)
     try {
       const r = await api<CreditInfo>("/api/controller/credits", { signal: handle.signal })
-      if (consoleCache.current(stamp) && !handle.signal.aborted && r.ok && r.data) {
-        credits = r.data
-        creditsAt = Date.now()
-        refresh()
-      }
+      if (!current()) return
+      if (r.ok && r.data) { credits = r.data; creditsAt = Date.now() }
+      else creditsError = reason(r, "Could not load balances. Try again.")
     } catch {
-      // Balances are auxiliary; keep the last known numbers on a failed refresh.
+      if (current()) creditsError = "Could not load balances. Check your connection and try again."
+    } finally {
+      if (current()) { creditsLoading = false; refresh() }
     }
   }
 
@@ -781,7 +789,7 @@ export const Console = clientEntry(import.meta.url, function Console(handle: Han
       sessionsLoading = false; connectorsLoading = false
       discord = { connected: false, configured: true }; discordLoaded = false; discordFailed = false
       connectors = { state: "idle", enabled: true, canRequest: false, items: [] }
-      credits = null; creditsAt = 0; chatCache.clear()
+      creditsRequest++; credits = null; creditsAt = 0; creditsLoading = false; creditsError = ""; chatCache.clear()
       renderedScope = cacheScope
     }
     if (isGuest) {
@@ -1410,7 +1418,7 @@ export const Console = clientEntry(import.meta.url, function Console(handle: Han
       runSessions = []; schedules = []; sessionsState = "idle"
       discord = { connected: false, configured: true }; discordLoaded = false
       connectors = { state: "idle", enabled: true, canRequest: false, items: [] }
-      credits = null; creditsAt = 0; chatCache.clear()
+      creditsRequest++; credits = null; creditsAt = 0; creditsLoading = false; creditsError = ""; chatCache.clear()
       for (const id of [...streams.keys()]) closeStream(id)
       try { for (const key of [STORE_KEY, CHAT_KEY, CHAT_ID_KEY, CHAT_OWNER_KEY]) localStorage.removeItem(key) } catch {}
       refresh()
@@ -2490,7 +2498,7 @@ export const Console = clientEntry(import.meta.url, function Console(handle: Han
                 </div>
               ) : null}
             </div>
-            {popup === "usage" ? usageView(credits) : null}
+            {popup === "usage" ? usageView(credits, { loading: creditsLoading, error: creditsError, updatedAt: creditsAt, retry: () => void loadCredits() }) : null}
           </header>
           <div class="cx-body">
             {view === "workspace-search" ? workspaceSearchView({ workspaceQuery, workspaceSearchError, workspaceSearchRetryMore, workspaceSearchLoading, workspaceResults, workspaceCursor, searchAt, busy, chatBusy, updateWorkspaceQuery, searchWorkspace, openArtifact, openRunSession, placeholder }) : view === "automations" ? automationsView() : view === "artifacts" ? artifactsView({ list: artifactList(), artSearch, artNewest, artLayout, artifactsLoading, artifactsAt, artifactsError, artifactsCursor, artifactsRetryMore, accountArtifacts, busy, chatBusy, uploading, updateArtifactQuery, toggleOrder: () => { artNewest = !artNewest; clearTimeout(artifactsTimer); void loadArtifacts() }, setLayout: (value) => { artLayout = value; refresh() }, openArtifact, startNewSession, loadArtifacts, placeholder }) : view === "plugins" ? pluginsView({ pluginSearch, pluginTab, pluginScope, pluginCat, connectors, connectorRequestPending, requestedConnectors, connectorRequestMessage, connectorRequestIsError, connectorRequestRetry, connectorRequestKey, requestConnector, loadConnectors, useSkill, placeholder, setSearch: (value) => { pluginSearch = value; refresh() }, setTab: (value) => { pluginTab = value; refresh() }, setScope: (value) => { pluginScope = value; refresh() }, setCategory: (value) => { pluginCat = value; refresh() } }) : homeView() /* new views branch in here */}

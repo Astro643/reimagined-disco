@@ -34,9 +34,10 @@ export function workspaceSearchView({
         <input type="search" aria-label="Search sessions and artifacts" placeholder="Search sessions and artifacts" maxLength={200} value={workspaceQuery} mix={on("input", (event) => updateWorkspaceQuery(event.currentTarget.value))} />
       </div>
       {workspaceSearchError ? <p role="alert">{workspaceSearchError} <button class="cx-btn-line" type="button" mix={on("click", () => void searchWorkspace(workspaceSearchRetryMore))}>Retry</button></p> : null}
+      {busy || chatBusy ? <p id="cx-workspace-switch-note" role="status">A request is in progress. Session switching is paused; artifact previews remain available.</p> : null}
       <div class="cx-workspace-results" aria-live="polite" aria-busy={workspaceSearchLoading ? "true" : "false"}>
         {workspaceResults.map((result) => (
-          <button key={result.entryType + ":" + result.id} class="cx-workspace-result" type="button" disabled={busy || chatBusy} mix={on("click", () => {
+          <button key={result.entryType + ":" + result.id} class="cx-workspace-result" type="button" disabled={(busy || chatBusy) && !(result.entryType === "artifact" && result.runId)} aria-describedby={busy || chatBusy ? "cx-workspace-switch-note" : undefined} mix={on("click", () => {
             if (result.entryType === "artifact" && result.runId) openArtifact({ name: result.title, href: `/api/controller/agent/output/${encodeURIComponent(result.runId)}/${encodeURIComponent(result.id)}` })
             else openRunSession({ id: result.id, prompt: result.prompt, title: result.title, status: result.status, kind: result.entryType === "chat" ? "chat" : result.entryType === "blueprint" ? "blueprint" : "agent", ts: result.ts })
           })}>
