@@ -42,3 +42,17 @@ After this configuration is merged, successful pushes to `main` publish to `ghcr
 Find the image in the GitHub account's Packages section after the first successful publish. No image has been published merely by opening the configuration pull request.
 
 Render can keep building from the repository Dockerfile; GHCR provides a stored, versioned copy and does not switch Render to registry-based deployment. The public image can be pulled without private-package credentials. Publishing still requires authentication. No production secrets or environment files should be included in this publicly downloadable image.
+
+## Automatic Render deployment from GHCR
+
+For a Render service that pulls a prebuilt image, set its image address to `ghcr.io/astro643/reimagined-disco:latest`. Keep the image's default start command and your existing runtime environment variables. A fixed `sha-...` tag will remain pinned and will not follow `latest`.
+
+1. Copy the service's deploy hook from Render's service settings. Treat the whole URL as a secret because it can trigger deployments.
+2. In this GitHub repository, open Settings → Secrets and variables → Actions and add a repository secret named `RENDER_DEPLOY_HOOK_URL` containing that URL. Never commit it or paste it into issues, pull requests, or logs.
+3. Merge the workflow change into `main`. Subsequent successful main publishes request a Render deployment only after pushing `latest`. This setup does not change the Render service's image address for you.
+
+The hook runs inside the serialized publishing job. It is skipped for pull requests, failed checks or publishing, and commits that do not update `latest`. The main tip is checked again immediately before requesting deployment; a superseded commit skips the hook. GitHub publishing and Render deployment are separate calls, so these checks narrow, but cannot eliminate, the race with a simultaneous new push. If the secret is missing, publishing still succeeds but the workflow emits an explicit warning that automatic deployment is skipped. Invalid hooks and unsuccessful HTTP requests fail the deployment step without undoing the published image. The hook request is not retried automatically, to avoid duplicate deploys after an ambiguous network failure. Only an HTTP 2xx response counts as an accepted request. Acceptance does not mean the app is already healthy; check Render for the deployment result.
+
+Repository-backed Render services can continue using their existing repository deployment setup instead. To use this GHCR flow, first configure an image-backed service; a deploy hook alone does not switch the deployment source. Avoid a separate deploy trigger that runs before CI and publishing complete.
+
+See [Render deploy hooks](https://render.com/docs/deploy-hooks) for the provider's deployment-hook documentation.

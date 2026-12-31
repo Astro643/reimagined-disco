@@ -172,14 +172,46 @@ jobs:
           echo 'Could not confirm public package visibility after publishing.'
           exit 1
       - name: Update latest only for the current main commit
+        id: publish-latest
         run: |
           current="$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)"
           if [ "$current" = "$GITHUB_SHA" ]; then
             docker tag "$IMAGE:sha-$GITHUB_SHA" "$IMAGE:latest"
             docker push "$IMAGE:latest"
+            echo "published=true" >> "$GITHUB_OUTPUT"
           else
             echo 'main has advanced; keeping the commit tag without moving latest.'
           fi
+      - name: Trigger Render deployment after publishing latest
+        if: steps.publish-latest.outputs.published == 'true'
+        env:
+          RENDER_DEPLOY_HOOK_URL: ${{ secrets.RENDER_DEPLOY_HOOK_URL }}
+        run: |
+          set -euo pipefail
+          if [ -z "$RENDER_DEPLOY_HOOK_URL" ]; then
+            echo '::warning::Render deployment skipped. Add the RENDER_DEPLOY_HOOK_URL repository Actions secret to enable automatic deployment.'
+            exit 0
+          fi
+          case "$RENDER_DEPLOY_HOOK_URL" in
+            https://api.render.com/deploy/*) ;;
+            *) echo '::error::RENDER_DEPLOY_HOOK_URL must be a Render HTTPS deploy hook.'; exit 1 ;;
+          esac
+          current="$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)"
+          if [ "$current" != "$GITHUB_SHA" ]; then
+            echo 'main has advanced since publishing latest; skipping the Render request.'
+            exit 0
+          fi
+          # Do not print the secret URL or response, or retry a possibly accepted deploy.
+          if ! status="$(curl --silent --output /dev/null --write-out '%{http_code}' \
+            --connect-timeout 10 --max-time 60 --proto '=https' \
+            --request POST "$RENDER_DEPLOY_HOOK_URL")"; then
+            echo '::error::Render did not confirm the deploy request. Check the Render dashboard before retrying.'
+            exit 1
+          fi
+          case "$status" in
+            2??) echo 'Render accepted the deploy request. Deployment health is reported in Render.' ;;
+            *) echo "::error::Render returned HTTP $status. Check the Render dashboard before retrying."; exit 1 ;;
+          esac
       - name: Sign out
         if: always()
         run: docker logout ghcr.io
