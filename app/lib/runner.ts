@@ -839,7 +839,7 @@ async function runAgent(runId: string) {
   }
 }
 
-// Runs once at server boot: anything still in flight rejoins the pipeline. Agent runs resume from their persisted
+// Reconciles at boot and periodically: unfinished runs rejoin the pipeline. Agent runs resume from their persisted
 // message/step state, including a pending approval wait.
 export async function resumeRuns() {
   try {

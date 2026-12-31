@@ -158,7 +158,7 @@ test("workspace search and automation persistence", { skip: !testUrl }, async (t
       const { resumeRuns } = await import("../app/lib/runner.ts")
       const original = db.pool.query
       db.pool.query = (() => Promise.reject(new Error("recovery scan unavailable"))) as typeof db.pool.query
-      try { await assert.rejects(resumeRuns(), /recovery scan unavailable/) }
+      try { await assert.rejects(resumeRuns(), (error: unknown) => error instanceof Error && (error.message.includes("recovery scan unavailable") || (error.cause instanceof Error && error.cause.message.includes("recovery scan unavailable")))) }
       finally { db.pool.query = original }
     })
     await t.test("scheduled cadence advancement and receipt use one claim", async () => {
