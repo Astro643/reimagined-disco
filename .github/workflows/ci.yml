@@ -128,7 +128,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - name: Resolve registry name and require private package visibility
+      - name: Resolve registry name and require public package visibility
         shell: bash
         run: |
           set -euo pipefail
@@ -145,8 +145,8 @@ jobs:
             -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github+json' \
             "https://api.github.com/$endpoint")"
           case "$status" in
-            200) jq -e '.visibility == "private"' /tmp/package.json > /dev/null || { echo 'Refusing to publish: existing package is not private.'; exit 1; } ;;
-            404) echo 'No accessible existing package. GHCR creates new packages as private.' ;;
+            200) jq -e '.visibility == "public"' /tmp/package.json > /dev/null || { echo 'Refusing to publish: expected the existing public package.'; exit 1; } ;;
+            404) echo 'Public package not found. Create it and set its visibility to Public before publishing.'; exit 1 ;;
             *) echo "Could not verify package visibility (HTTP $status)."; exit 1 ;;
           esac
           echo "IMAGE=$image" >> "$GITHUB_ENV"
@@ -159,17 +159,17 @@ jobs:
             --tag "$IMAGE:sha-$GITHUB_SHA" .
       - name: Sign in using the repository token
         run: printf '%s' "$GH_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
-      - name: Publish commit image and verify private visibility
+      - name: Publish commit image and verify public visibility
         run: |
           docker push "$IMAGE:sha-$GITHUB_SHA"
           for attempt in 1 2 3 4 5; do
             if gh api "$PACKAGE_ENDPOINT" --jq .visibility > /tmp/package-visibility; then
-              test "$(cat /tmp/package-visibility)" = private
+              test "$(cat /tmp/package-visibility)" = public
               exit $?
             fi
             sleep 2
           done
-          echo 'Could not confirm private package visibility after publishing.'
+          echo 'Could not confirm public package visibility after publishing.'
           exit 1
       - name: Update latest only for the current main commit
         run: |
