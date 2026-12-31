@@ -30,9 +30,12 @@ test("guest console opens with composer and free-message note", async ({ page })
   const console_ = page.getByRole("dialog", { name: "Console" })
   await expect(console_).toBeVisible()
   // First visit asks guests for a cookie choice; Reject keeps nothing on the device.
+  // The card renders after hydration, so wait for it rather than probing isVisible().
   const reject = page.getByRole("button", { name: "Reject", exact: true })
-  if (await reject.isVisible().catch(() => false)) await reject.click()
-  await expect(page.getByText(/free messages left/)).toBeVisible()
+  const note = page.getByText(/free messages left/)
+  await expect(reject.or(note)).toBeVisible()
+  if (await reject.isVisible()) await reject.click()
+  await expect(note).toBeVisible()
   await expect(page.locator(".cx-ta")).toBeVisible()
 })
 
