@@ -109,3 +109,77 @@ jobs:
         run: |
           docker rm -f controller-smoke || true
           docker compose down --volumes --remove-orphans
+
+  publish-image:
+    # Publishing is privileged: never execute it for a pull request or a non-main branch.
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [check, browser-journeys, docker-image]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      packages: write
+    concurrency:
+      group: ghcr-main-publish
+      cancel-in-progress: false
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Resolve registry name and require private package visibility
+        shell: bash
+        run: |
+          set -euo pipefail
+          image="ghcr.io/${GITHUB_REPOSITORY,,}"
+          package="${GITHUB_REPOSITORY#*/}"
+          package="${package,,}"
+          owner_type="$(gh api "users/$GITHUB_REPOSITORY_OWNER" --jq .type)"
+          if [ "$owner_type" = "Organization" ]; then
+            endpoint="orgs/$GITHUB_REPOSITORY_OWNER/packages/container/$package"
+          else
+            endpoint="users/$GITHUB_REPOSITORY_OWNER/packages/container/$package"
+          fi
+          status="$(curl --silent --show-error --output /tmp/package.json --write-out '%{http_code}' \
+            -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github+json' \
+            "https://api.github.com/$endpoint")"
+          case "$status" in
+            200) jq -e '.visibility == "private"' /tmp/package.json > /dev/null || { echo 'Refusing to publish: existing package is not private.'; exit 1; } ;;
+            404) echo 'No accessible existing package. GHCR creates new packages as private.' ;;
+            *) echo "Could not verify package visibility (HTTP $status)."; exit 1 ;;
+          esac
+          echo "IMAGE=$image" >> "$GITHUB_ENV"
+          echo "PACKAGE_ENDPOINT=$endpoint" >> "$GITHUB_ENV"
+      - name: Build the release image without production secrets
+        run: |
+          docker build \
+            --label "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY" \
+            --label "org.opencontainers.image.revision=$GITHUB_SHA" \
+            --tag "$IMAGE:sha-$GITHUB_SHA" .
+      - name: Sign in using the repository token
+        run: printf '%s' "$GH_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+      - name: Publish commit image and verify private visibility
+        run: |
+          docker push "$IMAGE:sha-$GITHUB_SHA"
+          for attempt in 1 2 3 4 5; do
+            if gh api "$PACKAGE_ENDPOINT" --jq .visibility > /tmp/package-visibility; then
+              test "$(cat /tmp/package-visibility)" = private
+              exit $?
+            fi
+            sleep 2
+          done
+          echo 'Could not confirm private package visibility after publishing.'
+          exit 1
+      - name: Update latest only for the current main commit
+        run: |
+          current="$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)"
+          if [ "$current" = "$GITHUB_SHA" ]; then
+            docker tag "$IMAGE:sha-$GITHUB_SHA" "$IMAGE:latest"
+            docker push "$IMAGE:latest"
+          else
+            echo 'main has advanced; keeping the commit tag without moving latest.'
+          fi
+      - name: Sign out
+        if: always()
+        run: docker logout ghcr.io

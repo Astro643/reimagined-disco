@@ -201,6 +201,15 @@ Single Remix 3.5.0 app: marketing site + Console (Chat, Code, Search workspace, 
      backends can be filtered when harvesting fine-tuning data).
 - Bot-facing JSON API also accepts `Authorization: Bearer $AGENT_API_KEY`.
 
+## Container publishing
+
+The `publish-image` CI job publishes to `ghcr.io/astro643/reimagined-disco` only on successful `main` pushes,
+after the unit, browser, and container jobs pass. It uses the repository-scoped `GITHUB_TOKEN` with
+`packages: write`, checks existing package visibility, and refuses non-private packages. New GHCR packages
+start private; the job verifies visibility after pushing. Full `sha-<commit>` tags identify revisions.
+Only a run still at the current main tip updates `latest`. Pull requests never log in or publish.
+Render continues building from the repository Dockerfile unless separately configured to pull a registry image.
+
 ## Env vars (see .env.example)
 
 `DATABASE_URL` (Prisma Postgres pooled string), `DB_POOL_MAX` (optional), `BETTER_AUTH_SECRET`, `BETTER_AUTH_URL`, `BETTER_AUTH_API_KEY` (optional, infra dashboard), `MAILEROO_API_KEY`, `MAILEROO_FROM`, `MODAL_LLM_URL` (required), `MODAL_LLM_TIMEOUT_MS`, `MODAL_LLM_JSON_MODE`, `MODAL_TOKEN_ID`, `MODAL_TOKEN_SECRET`, `STEEL_API_KEY`,
