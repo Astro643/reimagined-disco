@@ -1,16 +1,14 @@
 services:
   - type: web
     name: controller
-    runtime: node
+    runtime: docker
     plan: starter
-    buildCommand: npm ci
-    startCommand: npm start
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
     healthCheckPath: /healthz
     envVars:
       - key: NODE_ENV
         value: production
-      - key: NODE_VERSION
-        value: "24"
       - key: PORT
         value: "10000"
       # Set these in the Render dashboard. DATABASE_URL is the POOLED Prisma Postgres string

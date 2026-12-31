@@ -68,3 +68,44 @@ jobs:
       - name: Remove browser-test database
         if: always()
         run: docker compose down --volumes --remove-orphans
+
+  docker-image:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      COMPOSE_PROJECT_NAME: controller-image
+      POSTGRES_DB: controller_test
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build production image
+        run: docker build --tag controller:ci .
+      - name: Start isolated smoke-test database
+        run: docker compose up -d --wait --wait-timeout 90
+      - name: Start production container with test-only configuration
+        run: |
+          docker run -d --name controller-smoke \
+            --network controller-image_default \
+            --publish 127.0.0.1:18173:10000 \
+            --cap-drop ALL --security-opt no-new-privileges \
+            -e DATABASE_URL=postgres://postgres:test-only@postgres:5432/controller_test \
+            -e BETTER_AUTH_SECRET=container-smoke-test-not-a-production-secret \
+            -e BETTER_AUTH_URL=http://127.0.0.1:18173 \
+            -e MAILEROO_API_KEY=test-only \
+            -e 'MAILEROO_FROM=Controller <test@example.test>' \
+            controller:ci
+      - name: Check production startup and non-root execution
+        run: |
+          curl --fail --silent --show-error --retry 30 --retry-all-errors --retry-delay 2 --max-time 5 http://127.0.0.1:18173/healthz
+          curl --fail --silent --show-error --max-time 15 http://127.0.0.1:18173/login > /tmp/controller-login.html
+          grep -q '<form' /tmp/controller-login.html
+          test "$(docker exec controller-smoke id -u)" != "0"
+      - name: Container logs on failure
+        if: failure()
+        run: |
+          docker logs controller-smoke || true
+          docker compose logs --no-color
+      - name: Remove smoke-test containers
+        if: always()
+        run: |
+          docker rm -f controller-smoke || true
+          docker compose down --volumes --remove-orphans

@@ -1,0 +1,20 @@
+# Allow only inputs used by the image build. Never send repo history, credentials,
+# captured mail, browser traces, or local node_modules to the Docker daemon.
+**
+!package.json
+!package-lock.json
+!tsconfig.json
+!server.ts
+!app/
+!app/**
+!public/
+!public/**
+!scripts/
+!scripts/**
+!tests/
+!tests/**
+**/node_modules
+**/.env
+**/.env.*
+**/*.pem
+**/*.key
