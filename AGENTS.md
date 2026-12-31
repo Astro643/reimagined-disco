@@ -206,8 +206,16 @@ Single Remix 3.5.0 app: marketing site + Console (Chat, Code, Search workspace, 
 `DATABASE_URL` (Prisma Postgres pooled string), `DB_POOL_MAX` (optional), `BETTER_AUTH_SECRET`, `BETTER_AUTH_URL`, `BETTER_AUTH_API_KEY` (optional, infra dashboard), `MAILEROO_API_KEY`, `MAILEROO_FROM`, `MODAL_LLM_URL` (required), `MODAL_LLM_TIMEOUT_MS`, `MODAL_LLM_JSON_MODE`, `MODAL_TOKEN_ID`, `MODAL_TOKEN_SECRET`, `STEEL_API_KEY`,
 `DISCORD_TOKEN`, `DISCORD_APP_ID`, `DISCORD_APP_PUBLIC_KEY`, optional `DISCORD_GUILD_ID` (bearer API key only), optional `AGENT_API_KEY`, optional `CONNECTOR_REQUEST_EMAIL` (where connector-request emails for apps outside Composio's catalog go; unset = built-in inbox), optional `COMPOSIO_API_KEY` (turns on connected apps; unset = the feature is invisible) + `COMPOSIO_TOOLKITS` (Trial scope: unset or `*` = curated 25 connectors; a comma list can narrow but not expand access) + `COMPOSIO_FREE_TOOLKITS` (Free scope: comma slugs, default gmail,googlecalendar,googledrive,notion; `""` = no free access), `EXA_API_KEY` (Trial/operator web search) + `PARALLEL_API_KEY` (Free web search; each plan uses the other key when its own is unset), `PORT`, `NODE_ENV`.
 
-Deploy: `render.yaml` (Render web service, `npm ci` / `npm start`; health check is `/healthz`, which does
-not query the database because Prisma Postgres bills per query).
+Deploy: `render.yaml` uses Render's Docker runtime and the root `Dockerfile`. The build stage installs locked
+dependencies with npm 11.13.0 and typechecks; the runtime uses Node 24 on Debian bookworm-slim, runs as
+the non-root `node` user, and starts `server.ts` directly so SIGTERM reaches the server. Source and dependency
+files remain available for the TypeScript loader and runtime Remix asset compilation. Dependencies classified
+as development tooling are retained intentionally; there is no emitted JavaScript build to run instead.
+The image defaults to port 10000 and honors `PORT`. Health check `/healthz` does not query the database.
+Secrets are runtime environment variables only; `.dockerignore` excludes environment files and other non-build
+inputs. Hosted PostgreSQL remains external; `compose.yaml` is CI-only. Sync the Render Blueprint after merge,
+or change an independently managed service's runtime to Docker in Render; merging alone does not switch a
+service that does not follow this Blueprint. Existing runtime secrets must remain configured in Render.
 
 ## Discord server linking (per user)
 - Users link their own server: run `/link` in it (needs Manage Server; the command is registered at boot) → the bot
