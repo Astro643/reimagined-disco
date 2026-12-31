@@ -21,7 +21,7 @@ import { startBlueprintRun, type BlueprintInputResolver } from "./dag-runner.ts"
 import { startAgentRun } from "./runner.ts";
 import { nextRunAt, type ScheduleSpec } from "./schedules.ts";
 import { planKind } from "./tier.ts";
-import { beginScheduleAttempt, finishScheduleAttempt, ownedSchedule, claimScheduleAttempt, claimScheduledAttempt, queuedScheduleAttempts, createScheduledAgentRun } from "./workspace-store.ts";
+import { beginScheduleAttempt, finishScheduleAttempt as finishClaimedAttempt, recoverPlanningScheduleAttempts, ownedSchedule, claimScheduleAttempt, claimScheduledAttempt, queuedScheduleAttempts, createScheduledAgentRun } from "./workspace-store.ts";
 
 const specOf = (row: ScheduleRow): ScheduleSpec => ({
   kind: (row.kind === "weekly" || row.kind === "weekdays" || row.kind === "interval" ? row.kind : "daily") as ScheduleSpec["kind"],
@@ -31,8 +31,11 @@ const specOf = (row: ScheduleRow): ScheduleSpec => ({
 });
 
 async function executeSchedule(row: ScheduleRow, attemptId: string) {
+  const planningToken = crypto.randomUUID();
+  const finishScheduleAttempt = (id: string, userId: string, status: string, detail: string | null = null) =>
+    finishClaimedAttempt(id,userId,status,detail,null,null,planningToken);
   // A failed/ambiguous claim must not finalize another worker's live attempt.
-  try { if (!(await claimScheduleAttempt(attemptId,row.user_id))) return; }
+  try { if (!(await claimScheduleAttempt(attemptId,row.user_id,planningToken))) return; }
   catch (error) { console.error(`[schedule] ${row.id}: claim outcome unknown`,error); return; }
   try {
     const info = await getPlanInfo(row.user_id);
@@ -75,6 +78,7 @@ async function executeSchedule(row: ScheduleRow, attemptId: string) {
       const started = await startBlueprintRun({
         userId: row.user_id,
         scheduleAttemptId: attemptId,
+        schedulePlanningToken: planningToken,
         key: result.key,
         inputs: result.inputs,
         ctx: { userId: row.user_id, guildId, plan: kind === "free" ? "free" : "trial", free: kind === "free" },
@@ -101,7 +105,7 @@ async function executeSchedule(row: ScheduleRow, attemptId: string) {
 
     const runId = crypto.randomUUID();
     // No daily run cap — compute credits meter the run's spend in real time instead.
-    await createScheduledAgentRun(attemptId,row.user_id,runId,plan.prompt,plan);
+    await createScheduledAgentRun(attemptId,row.user_id,runId,plan.prompt,plan,planningToken);
     startAgentRun(runId);
     console.log(`[schedule] ${row.id}: started run ${runId} for user ${row.user_id}`);
   } catch (error) {
@@ -126,6 +130,7 @@ async function fireSchedule(row: ScheduleRow) {
 
 // One sweep pass. Errors on a single schedule never stop the others.
 export async function sweepSchedules() {
+  await recoverPlanningScheduleAttempts();
   for (const row of await queuedScheduleAttempts()) await executeSchedule(row,row.attempt_id);
   const due = await dueSchedules();
   for (const row of due) {

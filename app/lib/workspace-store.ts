@@ -24,12 +24,19 @@ export async function beginScheduleAttempt(row: ScheduleRow, requestKey: string,
   if (!existing.rows[0]) throw new Error("This automation is no longer available.")
   return { id: String(existing.rows[0].id), created: inserted.rows.length > 0 }
 }
-export async function claimScheduleAttempt(id: string, userId: string) {
-  const result = await pool.query("UPDATE schedule_attempts SET status='planning',updated_at=now() WHERE id=$1 AND user_id=$2 AND status='queued' RETURNING id",[id,userId])
+export async function claimScheduleAttempt(id: string, userId: string, planningToken: string | null = null) {
+  const result = await pool.query("UPDATE schedule_attempts SET status='planning',planning_token=$3,updated_at=now() WHERE id=$1 AND user_id=$2 AND status='queued' RETURNING id",[id,userId,planningToken])
   return result.rows.length > 0
 }
+// Run creation and receipt linkage are transactional. Only unlinked planning claims
+// expire; a new token fences a stalled worker out of dispatch and finalization.
+export async function recoverPlanningScheduleAttempts() {
+  const result = await pool.query(`UPDATE schedule_attempts SET status='queued',planning_token=NULL,detail='Recovering an interrupted start.',updated_at=now()
+    WHERE status='planning' AND run_id IS NULL AND updated_at < now()-interval '15 minutes' RETURNING id`)
+  return result.rows.length
+}
 export async function queuedScheduleAttempts() {
-  const { rows } = await pool.query(`SELECT a.id AS attempt_id,s.* FROM schedule_attempts a JOIN schedules s ON s.id=a.schedule_id AND s.user_id=a.user_id WHERE a.status='queued' AND s.enabled ORDER BY a.created_at LIMIT 20`)
+  const { rows } = await pool.query(`SELECT a.id AS attempt_id,s.* FROM schedule_attempts a JOIN schedules s ON s.id=a.schedule_id AND s.user_id=a.user_id WHERE a.status='queued' AND (s.enabled OR a.trigger_source='manual') ORDER BY a.created_at LIMIT 20`)
   return rows as (ScheduleRow & { attempt_id: string })[]
 }
 export async function claimScheduledAttempt(row: ScheduleRow, next: Date) {
@@ -48,14 +55,14 @@ export async function claimScheduledAttempt(row: ScheduleRow, next: Date) {
 }
 // Lock the schedule and pending attempt through creation and linkage. A deleted
 // schedule cannot dispatch, and a committed run can never be mislabeled as a launch failure.
-export async function withScheduledRun<T>(attemptId: string, userId: string, runId: string, kind: string, create: (client: import("pg").PoolClient) => Promise<T>): Promise<T> {
+export async function withScheduledRun<T>(attemptId: string, userId: string, runId: string, kind: string, create: (client: import("pg").PoolClient) => Promise<T>, planningToken: string | null = null): Promise<T> {
   const client = await pool.connect()
   try {
     await client.query("BEGIN")
     await lockAccountForWrite(client, userId)
     // enabled is intentionally not checked: a paused automation can still be run by hand.
-    const locked = await client.query(`SELECT a.id FROM schedule_attempts a JOIN schedules s ON s.id=a.schedule_id AND s.user_id=a.user_id WHERE a.id=$1 AND a.user_id=$2 AND a.status='planning' FOR UPDATE OF s,a`,[attemptId,userId])
-    if (!locked.rows.length) throw new Error("Automation was removed before dispatch.")
+    const locked = await client.query(`SELECT a.id FROM schedule_attempts a JOIN schedules s ON s.id=a.schedule_id AND s.user_id=a.user_id WHERE a.id=$1 AND a.user_id=$2 AND a.status='planning' AND (s.enabled OR a.trigger_source='manual') AND a.planning_token IS NOT DISTINCT FROM $3::text FOR UPDATE OF s,a`,[attemptId,userId,planningToken])
+    if (!locked.rows.length) throw new Error("Automation was paused, removed, or its planning claim expired before dispatch.")
     const result = await create(client)
     await client.query("UPDATE schedule_attempts SET status='started',detail=NULL,run_id=$3,run_kind=$4,updated_at=now() WHERE id=$1 AND user_id=$2",[attemptId,userId,runId,kind])
     await client.query("COMMIT")
@@ -63,14 +70,14 @@ export async function withScheduledRun<T>(attemptId: string, userId: string, run
   } catch (error) { await client.query("ROLLBACK").catch(() => {}); throw error }
   finally { client.release() }
 }
-export async function createScheduledAgentRun(attemptId: string, userId: string, runId: string, prompt: string, plan: unknown) {
+export async function createScheduledAgentRun(attemptId: string, userId: string, runId: string, prompt: string, plan: unknown, planningToken: string | null = null) {
   await withScheduledRun(attemptId,userId,runId,"agent",async (client) => {
     await client.query("INSERT INTO runs (id,user_id,kind,prompt,plan) VALUES ($1,$2,'agent',$3,$4::jsonb)",[runId,userId,prompt,JSON.stringify(plan)])
-  })
+  },planningToken)
 }
 
-export async function finishScheduleAttempt(id: string, userId: string, status: string, detail: string | null = null, runId: string | null = null, runKind: string | null = null) {
-  await pool.query("UPDATE schedule_attempts SET status=$3,detail=$4,run_id=$5,run_kind=$6,updated_at=now() WHERE id=$1 AND user_id=$2 AND status='planning'", [id,userId,status,detail?.slice(0,500) ?? null,runId,runKind])
+export async function finishScheduleAttempt(id: string, userId: string, status: string, detail: string | null = null, runId: string | null = null, runKind: string | null = null, planningToken: string | null = null) {
+  await pool.query("UPDATE schedule_attempts SET status=$3,detail=$4,run_id=$5,run_kind=$6,updated_at=now() WHERE id=$1 AND user_id=$2 AND status='planning' AND planning_token IS NOT DISTINCT FROM $7::text", [id,userId,status,detail?.slice(0,500) ?? null,runId,runKind,planningToken])
 }
 export async function recentScheduleAttempts(userId: string): Promise<Record<string,ScheduleAttempt[]>> {
   const { rows } = await pool.query(`SELECT * FROM (

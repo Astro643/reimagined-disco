@@ -1,3 +1,4 @@
+import { canResumeUnstartedBlueprint } from "./recovery-retry.ts"
 import { executeAgentTool, PREMIUM_TOOLS, type AgentToolContext, type AgentToolCall } from "./agent-tools.ts"
 import { APPROVALS_ENABLED, requiresApproval as ruleRequiresApproval, taintsRun, type ApprovalContext } from "./tool-rules.ts"
 import {
@@ -14,6 +15,7 @@ import {
 } from "./dag.ts"
 import {
   createRun,
+  listRunNodes,
   finishRun,
   getBlueprint,
   getRun,
@@ -173,7 +175,7 @@ export async function executeDagRun(runId: string, ctx: AgentToolContext): Promi
     }
     // Sequential within a level would be safer for rate limits, but the engine's contract is
     // parallel branches; executeAgentTool calls are independent tool invocations.
-    await Promise.all(
+    const outcomes = await Promise.allSettled(
       level.map(async (node) => {
         if (cancelled || failed) return
         const deps = node.needs ?? []
@@ -226,6 +228,9 @@ export async function executeDagRun(runId: string, ctx: AgentToolContext): Promi
         if (!result.ok && result.skipped !== true) failed = true
       }),
     )
+    // Keep the in-process guard until every sibling tool has settled, even on a DB error.
+    const failure = outcomes.find((outcome) => outcome.status === "rejected")
+    if (failure?.status === "rejected") throw failure.reason
   }
 
   if (cancelled || (await isCancelRequested(runId))) {
@@ -266,6 +271,7 @@ export async function startBlueprintRun(opts: {
   ctx: AgentToolContext
   resolveInputs?: BlueprintInputResolver
   scheduleAttemptId?: string
+  schedulePlanningToken?: string
 }): Promise<{ ok: true; run: DagRunRow } | { ok: false; status: number; detail: string }> {
   const blueprint = await pickBlueprint(opts.userId, opts.key)
   if (!blueprint) return { ok: false, status: 404, detail: `No active blueprint named "${opts.key}".` }
@@ -282,29 +288,43 @@ export async function startBlueprintRun(opts: {
       return { ok: false, status: 422, detail: `Could not find: ${resolved.unresolved.join(", ")}.` }
     inputs = resolved.inputs
   }
-  const run = await createRun(opts.userId, blueprint, inputs, opts.scheduleAttemptId)
+  const run = await createRun(opts.userId, blueprint, inputs, opts.scheduleAttemptId, opts.schedulePlanningToken)
   startDagRun(run.id, { ...opts.ctx, runId: run.id })
   return { ok: true, run }
 }
 
+const activeDagRuns = new Set<string>()
 export function startDagRun(runId: string, ctx: AgentToolContext) {
+  if (activeDagRuns.has(runId)) return
+  activeDagRuns.add(runId)
   void executeDagRun(runId, ctx).catch(async (error) => {
     console.error(`dag run ${runId} failed:`, error)
     await finishRun(runId, "failed", undefined, error instanceof Error ? error.message : String(error)).catch(() => {})
-  })
+  }).finally(() => activeDagRuns.delete(runId))
 }
 
-// Boot-time resume: runs left "processing" by a restart re-execute from scratch. Node-level
-// resume is deliberately not implemented — tool calls are not idempotent, so a re-run is safer
-// than guessing which side effects already happened. The run row is overwritten, not duplicated.
+// Recovery dispatches only never-started rows. Started tool actions with unknown
+// outcomes are surfaced for review instead of being replayed automatically.
 export async function resumeDagRuns(ctxFor: (userId: string) => Promise<AgentToolContext>) {
   const { select } = await import("./db.ts")
   const { sql } = await import("remix/data-table")
-  const rows = await select<{ id: string; user_id: string }>(
-    sql`SELECT id, user_id FROM dag_runs WHERE status = 'processing' ORDER BY created_at LIMIT 20`,
-  )
-  for (const row of rows) {
-    const ctx = await ctxFor(row.user_id).catch(() => null)
-    if (ctx) startDagRun(row.id, ctx)
+  let cursor = ""
+  for (;;) {
+    const rows = await select<{ id: string; user_id: string }>(
+      sql`SELECT id, user_id FROM dag_runs WHERE status = 'processing' AND id > ${cursor} ORDER BY id LIMIT 100`,
+    )
+    for (const row of rows) {
+      if (activeDagRuns.has(row.id)) continue
+      const nodes = await listRunNodes(row.id)
+      if (!canResumeUnstartedBlueprint(nodes)) {
+        await finishRun(row.id, "failed", { nodes: Object.fromEntries(nodes.map((node) => [node.node_id, { ok: node.status === "ok", output: node.output, attempts: node.attempts, skipped: node.status === "skipped" }])) },
+          "Interrupted after steps started. Some actions may have completed; review their results before retrying.")
+        continue
+      }
+      const ctx = await ctxFor(row.user_id)
+      startDagRun(row.id, ctx)
+    }
+    if (rows.length < 100) return
+    cursor = rows[rows.length - 1].id
   }
 }

@@ -6,6 +6,7 @@ import { assertMailConfigured } from "./app/lib/mail.ts"
 import { expireTrials, initDb, pool, purgeStale, discordLinkFor, getPlanInfo, OPERATOR_USER_ID } from "./app/lib/db.ts"
 import { planKind } from "./app/lib/tier.ts"
 import { resumeRuns } from "./app/lib/runner.ts"
+import { retryRecovery } from "./app/lib/recovery-retry.ts"
 import { installRunEventLog } from "./app/lib/run-event-log.ts"
 import { logError } from "./app/lib/errors.ts"
 import { resumeDagRuns } from "./app/lib/dag-runner.ts"
@@ -36,39 +37,38 @@ const sweep = () =>
 
 // Postgres can lag behind the web service on cold starts; retry init so auth
 // and runs recover without a manual restart.
+let recoveryInFlight = false
+async function recoverWork() {
+  if (recoveryInFlight) return
+  recoveryInFlight = true
+  try {
+    await resumeRuns()
+    await resumeDagRuns(async (userId) => {
+      const [link, planInfo] = await Promise.all([discordLinkFor(userId), getPlanInfo(userId)])
+      const kind = userId === OPERATOR_USER_ID ? "operator" : (planKind(planInfo) ?? "free")
+      return { userId, runId: "", guildId: link?.guild_id ?? null, plan: kind, free: kind === "free" }
+    })
+  } finally { recoveryInFlight = false }
+}
 async function boot() {
-  for (let attempt = 1; attempt <= 10; attempt++) {
-    try {
-      await initDb()
-      await purge()
-      await resumeRuns()
-      await resumeDagRuns(async (userId) => {
-        const [link, planInfo] = await Promise.all([
-          discordLinkFor(userId).catch(() => null),
-          getPlanInfo(userId).catch(() => null),
-        ])
-        const kind = userId === OPERATOR_USER_ID ? "operator" : (planKind(planInfo) ?? "free")
-        return {
-          userId,
-          runId: "",
-          guildId: link?.guild_id ?? null,
-          plan: kind,
-          free: kind === "free",
-        }
-      })
-      void sweep()
-      return
-    } catch (error) {
-      console.error(`[boot] init attempt ${attempt} failed:`, error)
-      void logError(null, "boot init", error)
-      await new Promise((r) => setTimeout(r, 5000))
-    }
-  }
-  console.error("[boot] giving up on database init; auth and runs will fail until restart")
+  await retryRecovery(async () => {
+    await initDb()
+    await purge()
+    await recoverWork()
+    void sweep()
+  }, (error, attempt) => {
+    console.error(`[boot] recovery attempt ${attempt} failed; retrying:`, error)
+    void logError(null, "boot init", error)
+  })
 }
 // Live progress events are mirrored to goal_kv so a stream reconnects across restarts.
 installRunEventLog()
-void boot()
+void boot().then(() => {
+  setInterval(() => void recoverWork().catch((error) => {
+    console.error("[recovery] sweep failed:", error)
+    void logError(null, "run recovery sweep", error)
+  }), SCHEDULE_EVERY_MS).unref()
+})
 if (process.env.NODE_ENV === "production") {
   const operatorKey = process.env.AGENT_API_KEY
   if (operatorKey && operatorKey.length < 24) console.warn("[security] AGENT_API_KEY is short; use at least 24 random characters.")

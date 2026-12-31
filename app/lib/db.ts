@@ -304,6 +304,8 @@ const DDL = [
     updated_at timestamptz NOT NULL DEFAULT now(),
     UNIQUE (user_id,schedule_id,request_key)
   )`,
+  `ALTER TABLE schedule_attempts ADD COLUMN IF NOT EXISTS planning_token text`,
+  `CREATE INDEX IF NOT EXISTS schedule_attempts_planning ON schedule_attempts (updated_at) WHERE status='planning'`,
   `CREATE INDEX IF NOT EXISTS schedule_attempts_recent ON schedule_attempts (user_id,schedule_id,created_at DESC)`,
 ]
 
