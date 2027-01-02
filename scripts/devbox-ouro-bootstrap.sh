@@ -1,15 +1,15 @@
 #!/usr/bin/env bash
 # ouro-llm remote bootstrap — idempotent. Runs ON the devbox via `devbox exec`.
 #
-# IMPORTANT: on macOS devboxes $HOME is EPHEMERAL — only /Volumes/devbox/workspace
-# persists across instance restarts. Everything lives under $BASE there.
+# IMPORTANT: on macOS devboxes $HOME AND /opt/homebrew are EPHEMERAL — only
+# /Volumes/devbox/workspace persists across instance restarts. Everything
+# durable lives under $BASE there; brew packages reinstall each fresh boot.
 #
 # What it does (safe to re-run; no-ops when cached):
-#   1. installs build tools via brew (ephemeral — reinstalls each fresh boot)
-#   2. builds llama.cpp (ouro-arch) into $BASE/llama.cpp
-#   3. downloads Ouro GGUFs into $BASE/hf (HF_HOME — persists)
-#   4. writes $BASE/serve.sh + api-key + boot.sh
-#   5. installs cloudflared (static binary, persists) — quick tunnel to :8080
+#   1. installs python3 + llama.cpp via brew (ephemeral — fast bottle pour)
+#   2. downloads MiniCPM5-2B Q4_K_M into $BASE/hf (HF_HOME — persists)
+#   3. writes $BASE/serve.sh + api-key + boot.sh
+#   4. installs cloudflared (static binary, persists) — quick tunnel to :8080
 #
 # Auto-start across restarts is handled by a devbox SERVICE (control-plane,
 # survives wipes) running boot.sh — see devbox-ouro.ps1.
@@ -19,25 +19,19 @@ set -euo pipefail
 WORKSPACE_ROOT="/Volumes/devbox/workspace"
 [ -d "$WORKSPACE_ROOT" ] || WORKSPACE_ROOT="$HOME/workspaces"
 BASE="$WORKSPACE_ROOT/ouro-llm"
-LLAMA="$BASE/llama.cpp"
-SERVER_BIN="$LLAMA/build/bin/llama-server"
 HF_HOME_DIR="$BASE/hf"
 BIN_DIR="$BASE/bin"
 PORT="${PORT:-8080}"
-THREADS="${THREADS:-8}"
-NP="${NP:-2}"          # parallel slots — ~16k ctx each, few users
 CTX="${CTX:-32768}"     # total KV
-LOOPS="${LOOPS:-2}"     # ouro.num_loops override (r2 = fastest)
+NP="${NP:-2}"            # parallel slots — ~16k ctx each, few users
 
 mkdir -p "$BASE" "$HF_HOME_DIR" "$BIN_DIR"
 export HF_HOME="$HF_HOME_DIR"
 
-# --- build toolchain (ephemeral on macOS — brew reinstalls each fresh boot) ----
+# --- brew packages (ephemeral on macOS — reinstall each fresh boot) --------------
 BREW_PKGS=""
-for pair in "git:git" "cmake:cmake" "ninja:ninja" "python3:python"; do
-  bin="${pair%%:*}"; pkg="${pair##*:}"
-  command -v "$bin" >/dev/null 2>&1 || BREW_PKGS="$BREW_PKGS $pkg"
-done
+command -v python3 >/dev/null 2>&1 || BREW_PKGS="$BREW_PKGS python"
+command -v llama-server >/dev/null 2>&1 || BREW_PKGS="$BREW_PKGS llama.cpp"
 if [ -n "$BREW_PKGS" ]; then
   echo "[bootstrap] installing:$BREW_PKGS"
   if ! command -v brew >/dev/null 2>&1; then
@@ -46,39 +40,27 @@ if [ -n "$BREW_PKGS" ]; then
   BREW="$(command -v brew || echo /opt/homebrew/bin/brew)"
   "$BREW" install $BREW_PKGS || true
 fi
+LLAMA_SERVER="$(command -v llama-server || echo /opt/homebrew/bin/llama-server)"
+[ -x "$LLAMA_SERVER" ] || { echo "[bootstrap] ERROR: llama-server not found" >&2; exit 1; }
+echo "[bootstrap] llama-server: $LLAMA_SERVER"
+
 python3 -m pip --version >/dev/null 2>&1 || python3 -m ensurepip --user >/dev/null 2>&1 || true
 
-# --- llama.cpp build ------------------------------------------------------------
-if [ ! -x "$SERVER_BIN" ]; then
-  if [ ! -d "$LLAMA/.git" ]; then
-    git clone --depth 50 --branch ouro-arch https://github.com/BrandeisPatrick/llama.cpp "$LLAMA"
-  fi
-  cmake -S "$LLAMA" -B "$LLAMA/build" -G Ninja -DCMAKE_BUILD_TYPE=Release -DGGML_CUDA=OFF
-  cmake --build "$LLAMA/build" --target llama-server -j"$(nproc 2>/dev/null || sysctl -n hw.ncpu 2>/dev/null || echo 4)"
-fi
-echo "[bootstrap] llama-server: $SERVER_BIN"
-
-# --- models ----------------------------------------------------------------------
+# --- model ----------------------------------------------------------------------
 if ! python3 -c "import huggingface_hub" 2>/dev/null; then
   python3 -m pip install --user -q --break-system-packages huggingface_hub || \
     python3 -m pip install --user -q huggingface_hub
 fi
 
-python3 - <<PY
-from huggingface_hub import snapshot_download
-import glob
-for repo in ("BrandeisPatrick/Ouro-2.6B-Thinking-GGUF",
-             "BrandeisPatrick/Ouro-1.4B-Thinking-GGUF"):
-    d = snapshot_download(repo, allow_patterns="*Q4_K_M*.gguf")
-    hits = glob.glob(d + "/*.gguf")
-    assert hits, f"no Q4_K_M gguf in {d}"
-    print(f"[bootstrap] {repo} -> {hits[0]}")
+python3 - <<'PY'
+from huggingface_hub import hf_hub_download
+p = hf_hub_download("openbmb/MiniCPM5-2B-GGUF", "MiniCPM5-2B-Q4_K_M.gguf")
+print(f"[bootstrap] MiniCPM5-2B -> {p}")
 PY
 
-MODEL=$(ls "$HF_HOME_DIR"/hub/models--BrandeisPatrick--Ouro-2.6B-Thinking-GGUF/snapshots/*/*Q4_K_M*.gguf 2>/dev/null | head -1)
-DRAFT=$(ls "$HF_HOME_DIR"/hub/models--BrandeisPatrick--Ouro-1.4B-Thinking-GGUF/snapshots/*/*Q4_K_M*.gguf 2>/dev/null | head -1)
-if [ -z "$MODEL" ] || [ -z "$DRAFT" ]; then
-  echo "[bootstrap] ERROR: GGUFs not found under $HF_HOME_DIR" >&2
+MODEL=$(ls "$HF_HOME_DIR"/hub/models--openbmb--MiniCPM5-2B-GGUF/snapshots/*/MiniCPM5-2B-Q4_K_M.gguf 2>/dev/null | head -1)
+if [ -z "$MODEL" ]; then
+  echo "[bootstrap] ERROR: MiniCPM5 GGUF not found under $HF_HOME_DIR" >&2
   exit 1
 fi
 
@@ -92,17 +74,16 @@ fi
 API_KEY=$(cat "$API_KEY_FILE")
 
 # --- serve.sh + boot.sh ------------------------------------------------------------
+# brew llama.cpp + Metal (-ngl 99): ~8-12 tok/s gen on the M4 Pro devbox.
+# --jinja enables the chat template; --min-p 0 avoids the repetitive-output
+# filtering llama.cpp applies by default (model card requires it).
 cat > "$BASE/serve.sh" <<EOF
 #!/usr/bin/env bash
-export HF_HOME="$HF_HOME_DIR"
-exec "$SERVER_BIN" \\
-  -m "$MODEL" --model-draft "$DRAFT" \\
+exec "$LLAMA_SERVER" \\
+  -m "$MODEL" \\
   --host 127.0.0.1 --port $PORT \\
   --api-key "$API_KEY" \\
-  -ngl 0 -t $THREADS -c $CTX \\
-  --cache-type-k q8_0 --cache-type-v q8_0 \\
-  -np $NP \\
-  --override-kv ouro.num_loops=int:$LOOPS
+  -ngl 99 -c $CTX -np $NP --jinja --min-p 0.0
 EOF
 chmod +x "$BASE/serve.sh"
 
