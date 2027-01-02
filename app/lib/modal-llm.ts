@@ -53,6 +53,7 @@ async function postChat(messages: ChatMessage[], wantJson: boolean, stop?: strin
       messages,
       temperature: temperature(),
       max_tokens: maxTokens(),
+      stream: true,
       ...(stop?.length ? { stop } : {}),
       ...(wantJson && jsonMode() ? { response_format: { type: "json_object" } } : {}),
     }),
@@ -61,12 +62,37 @@ async function postChat(messages: ChatMessage[], wantJson: boolean, stop?: strin
   if (!res.ok) {
     throw new Error(`Modal LLM ${res.status}: ${(await res.text().catch(() => "")).slice(0, 300)}`)
   }
-  const data = (await res.json()) as {
-    choices?: { message?: { content?: string } }[]
+  // Streamed SSE: headers flush immediately so proxies (e.g. Cloudflare's
+  // ~100s timeout) don't kill long thinking generations. Deltas are
+  // reassembled into the same string a non-streamed response would give.
+  if (!res.body) throw new Error("Modal LLM returned an empty response")
+  const reader = res.body.getReader()
+  const decoder = new TextDecoder()
+  let buf = ""
+  let text = ""
+  for (;;) {
+    const { done, value } = await reader.read()
+    if (done) break
+    buf += decoder.decode(value, { stream: true })
+    let nl: number
+    while ((nl = buf.indexOf("\n")) >= 0) {
+      const line = buf.slice(0, nl).trim()
+      buf = buf.slice(nl + 1)
+      if (!line.startsWith("data:")) continue
+      const payload = line.slice(5).trim()
+      if (payload === "[DONE]") continue
+      try {
+        const delta = (JSON.parse(payload) as { choices?: { delta?: { content?: unknown } }[] })
+          .choices?.[0]?.delta?.content
+        if (typeof delta === "string") text += delta
+      } catch {
+        // keepalive or partial JSON — ignore
+      }
+    }
   }
-  const text = data.choices?.[0]?.message?.content?.trim() ?? ""
-  if (!text) throw new Error("Modal LLM returned an empty response")
-  return text
+  const trimmed = text.trim()
+  if (!trimmed) throw new Error("Modal LLM returned an empty response")
+  return trimmed
 }
 
 export async function modalGenerateJson<T>(prompt: string, system: string): Promise<T> {
