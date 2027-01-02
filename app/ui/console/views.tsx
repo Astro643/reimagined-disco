@@ -12,6 +12,8 @@ export interface ConsoleViewCtx {
   focusInput: () => void
   messages: () => ChatMsg[]
   chatBusy: () => boolean
+  partial: () => string
+  statuses: () => { label: string; since: number }[]
   discord: () => DiscordStatus
   setCodeDraft: (value: string) => void
   codeError: () => string
@@ -25,6 +27,11 @@ export interface ConsoleViewCtx {
   setDiscordLoaded: (value: boolean) => void
   loadDiscord: () => void
   unlinkServer: () => void
+}
+
+const elapsed = (since: number) => {
+  const seconds = Math.max(0, Math.floor((Date.now() - since) / 1000))
+  return seconds < 60 ? `${seconds}s` : `${Math.floor(seconds / 60)}m ${seconds % 60}s`
 }
 
 export function createViews(ctx: ConsoleViewCtx) {
@@ -41,7 +48,15 @@ export function createViews(ctx: ConsoleViewCtx) {
           ) : null}
         </div>
       ))}
-      {ctx.chatBusy() ? <div class="cp-msg bot typing">…</div> : null}
+      {ctx.partial() ? <div class="cp-msg bot">{ctx.partial()}</div> : null}
+      {(ctx.partial() ? [] : ctx.statuses()).map((status) => (
+        <div class="cp-msg bot typing">
+          {status.label.replace(/…$/, "")}
+          {/* Hidden from screen readers, which would otherwise announce every tick. */}
+          <span aria-hidden="true">{" · " + elapsed(status.since)}</span>
+        </div>
+      ))}
+      {ctx.chatBusy() && !ctx.partial() && !ctx.statuses().length ? <div class="cp-msg bot typing">Loading…</div> : null}
     </div>
   )
 

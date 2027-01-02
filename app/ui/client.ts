@@ -10,6 +10,7 @@ export interface ApiResult<T> {
 }
 
 interface ApiOptions {
+  onPartial?: (text: string) => void
   method?: string
   body?: unknown
   signal?: AbortSignal
@@ -31,8 +32,27 @@ function anySignal(signals: AbortSignal[]): AbortSignal {
 }
 
 /** JSON request with a timeout. Never throws on a bad status or a non-JSON body; throws only on network failure or abort. */
+// Reports each partial reply and returns the last line, which is the result.
+async function readLines(res: Response, onPartial?: (text: string) => void) {
+  const reader = res.body!.getReader()
+  const decoder = new TextDecoder()
+  let buffer = ""
+  let last: { partial?: unknown } = {}
+  for (;;) {
+    const { done, value } = await reader.read()
+    buffer += decoder.decode(value, { stream: !done })
+    const lines = buffer.split("\n")
+    buffer = lines.pop() ?? ""
+    for (const line of lines) {
+      last = JSON.parse(line)
+      if (typeof last.partial === "string") onPartial?.(last.partial)
+    }
+    if (done) return last
+  }
+}
+
 export async function api<T = Record<string, never>>(path: string, options: ApiOptions = {}): Promise<ApiResult<T>> {
-  const { body, signal, timeout = 15_000 } = options
+  const { body, signal, timeout = 15_000, onPartial } = options
   const method = options.method ?? (body === undefined ? "GET" : "POST")
   const mutation = method.toUpperCase() !== "GET" && path.startsWith("/api/controller/")
   if (mutation) consoleCache.invalidate()
@@ -46,7 +66,8 @@ export async function api<T = Record<string, never>>(path: string, options: ApiO
     cache: "no-store",
     signal: anySignal(signal ? [signal, AbortSignal.timeout(timeout)] : [AbortSignal.timeout(timeout)]),
   })
-  const data = await res.json().catch(() => ({}))
+  const streamed = res.headers.get("Content-Type")?.startsWith("application/x-ndjson")
+  const data = streamed ? await readLines(res, onPartial) : await res.json().catch(() => ({}))
   if (!consoleCache.sameIdentity(stamp)) return { ok: false, status: 409, data: { detail: "Your session changed. Reopen the Console." } as T & { detail?: string } }
   if (mutation) consoleCache.invalidate()
   if (res.ok && !mutation && (CONSOLE_CACHE_PATHS.some((endpoint) => endpoint === path) || ["/api/controller/workspace/search", "/api/controller/artifacts"].includes(path.split("?")[0])) && (!stamp.scope || res.headers.get("X-Console-Cache-Scope") !== stamp.scope)) {

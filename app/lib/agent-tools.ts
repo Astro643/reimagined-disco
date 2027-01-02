@@ -71,6 +71,7 @@ export interface AgentToolResult {
 }
 
 export interface AgentToolContext {
+  appsOff?: string[];
   runId?: string;
   // Free plan: shell commands are capped and the sandbox network is restricted.
   free?: boolean;
@@ -984,6 +985,10 @@ export async function executeAgentTool(call: AgentToolCall, ctx?: AgentToolConte
       // The plan decides which connected apps this person may use (full catalog on Trial, a fixed
       // list on Free); composio.ts enforces it again on every call.
       const actor = ctx.plan === "operator" ? "trial" : (ctx.plan ?? "free");
+      // Apps switched off in the Console are refused here, whatever the model asks for.
+      const wanted = String((call.tool === "composio_execute" ? call.arguments?.tool_slug : call.arguments?.toolkit) ?? "").toLowerCase()
+      const blockedApp = ctx.appsOff?.find((app) => wanted === app || wanted.startsWith(app + "_"))
+      if (blockedApp) return { ok: false, output: `The person switched ${blockedApp} off for this task.` }
       // Composio bills per execution: writes cost 4¢, read-only slugs stay free. The charge goes first so an
       // empty balance refuses the write instead of performing it.
       if (call.tool === "composio_execute" && !isReadOnlyComposioSlug(call.arguments?.tool_slug)) {

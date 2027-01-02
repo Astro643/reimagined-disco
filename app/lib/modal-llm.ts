@@ -47,6 +47,7 @@ async function postChat(
   wantJson: boolean,
   stop?: string[],
   think?: boolean,
+  onText?: (soFar: string) => void,
 ): Promise<string> {
   const res = await fetch(endpoint(), {
     method: "POST",
@@ -92,7 +93,10 @@ async function postChat(
       try {
         const delta = (JSON.parse(payload) as { choices?: { delta?: { content?: unknown } }[] })
           .choices?.[0]?.delta?.content
-        if (typeof delta === "string") text += delta
+        if (typeof delta === "string") {
+          text += delta
+          onText?.(text)
+        }
       } catch {
         // keepalive or partial JSON — ignore
       }
@@ -131,13 +135,14 @@ export async function modalGenerateJson<T>(
 export async function modalGenerateJsonTurns<T>(
   system: string,
   turns: { role: "user" | "assistant"; content: string }[],
-  opts?: { think?: boolean },
+  opts?: { think?: boolean; onText?: (soFar: string) => void },
 ): Promise<T> {
   const text = await postChat(
     [{ role: "system", content: system }, ...turns],
     true,
     undefined,
     opts?.think,
+    opts?.onText,
   )
   return parseJsonText<T>(text)
 }

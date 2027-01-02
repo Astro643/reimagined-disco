@@ -7,7 +7,7 @@ import { effectivePlan, planKind } from "../lib/tier.ts"
 import { creditBalances, debitCredits, estimatePlanCents, recentDebits } from "../lib/credits.ts"
 import { cleanMessages, validChatId } from "../lib/chat-history.ts"
 import { kvGet, kvTryIncrement, ping } from "../lib/store.ts"
-import { generateAgentPlan, MAX_PLAN_FILES, parseAgentPlanInput, parseToolsOff, safeUploadName, type AgentBlueprintPlan, type AgentPlan, type PlanFile } from "../lib/agent.ts"
+import { generateAgentPlan, MAX_PLAN_FILES, parseAgentPlanInput, parseToolsOff, parseAppsOff, safeUploadName, type AgentBlueprintPlan, type AgentPlan, type PlanFile } from "../lib/agent.ts"
 import { announceLink, discordConfigured, fetchBotGuild, inviteUrl, normalizeCode } from "../lib/discord.ts"
 import { PREMIUM_TOOLS } from "../lib/agent-tools.ts"
 import { appsForPlanning, composioEnabled } from "../lib/composio-config.ts"
@@ -352,12 +352,13 @@ export async function agentPreview(context: { request: Request }) {
     // work to helpers (which can). The runner enforces this for the whole run, so it travels inside the plan.
     const off = parseToolsOff(body.scope === "search" ? [...(Array.isArray(body.off) ? body.off : []), "code"] : body.off)
     const files = await attachedFiles(actor, body.files)
+    const appsOff = parseAppsOff(body.appsOff)
     // Deterministic automation route: a confident blueprint match skips the planner model
     // entirely — no plan call, no turn calls, no critic, and no catalog fetch. Only fires when
     // the user hasn't restricted tools (off/search scope) and the blueprint stays inside the
     // plan's tool scope; anything ambiguous falls through to the model planner below.
     const skill = skillInstructions(body.skill)
-    if (!off.length && !skill) {
+    if (!off.length && !appsOff && !skill) {
       const bpRoute = await dagStore.matchBlueprintRoute(userIdOf(actor), prompt).catch(() => null)
       const premiumBlocked =
         free && bpRoute !== null && bpRoute.definition.nodes.some((n) => PREMIUM_TOOLS.has(n.tool))
@@ -377,7 +378,7 @@ export async function agentPreview(context: { request: Request }) {
     // request. Anything the grammars can't fully parse returns null and falls through to the
     // model below, which still gets the scored blueprint catalog.
     let fastPlan: AgentPlan | null = null
-    if (!off.length && !skill) {
+    if (!off.length && !appsOff && !skill) {
       const intent = classifyIntent(prompt)
       // Discord grammars resolve names against the live guild (60s-cached); without a connected
       // server they could only fire on raw IDs, so they're skipped — web search needs no Discord.
@@ -394,17 +395,19 @@ export async function agentPreview(context: { request: Request }) {
       off,
       files,
       // Connected apps belong to a person, so the operator key never gets them; the plan decides the scope.
-      apps: actor === "agent" ? undefined : await appsForPlanning(userIdOf(actor), free ? "free" : "trial"),
+      apps: actor === "agent" ? undefined : await appsForPlanning(userIdOf(actor), free ? "free" : "trial").then((apps) =>
+        apps && appsOff ? { usable: apps.usable.filter((app) => !appsOff.includes(app)), connectable: apps.connectable } : apps),
       credits: actor === "agent" ? undefined : { userId: userIdOf(actor), plan: planKindOf(actor) ?? "free" },
       guildEntities: guildId ? () => fetchGuildEntities(guildId) : undefined,
       // Saved automations the model may route to instead of writing steps (see blueprintsNote).
-      blueprints: await blueprintCatalogFor(userIdOf(actor), prompt).catch(() => undefined),
+      blueprints: appsOff ? undefined : await blueprintCatalogFor(userIdOf(actor), prompt).catch(() => undefined),
     }
     const result = fastPlan ?? (await generateAgentPlan(skill ? `${prompt}\n\n(Instructions: ${skill})` : prompt, planOpts))
     // The runner enforces both for the whole run, so they travel inside the plan.
     if (result.type === "plan") {
       if (off.length) result.off = off
       if (files.length) result.files = files
+      if (appsOff) result.appsOff = appsOff
     }
     return agentPlanResponse(
       result,
@@ -1262,22 +1265,67 @@ export async function consoleChat(context: { request: Request }) {
     : null
   if (canned) return Response.json({ reply: canned, task: null })
 
-  try {
+  const generate = async (onText?: (soFar: string) => void) => {
     if (!modalLlmEnabled()) throw new Error("MODAL_LLM_URL is not configured")
     const out = await modalGenerateJsonTurns<{ reply?: unknown; task?: unknown }>(
       CHAT_SYSTEM(discord, plan) + skillNote(body.skill),
       turns,
-      { think: false },
+      { think: false, onText },
     )
     const reply = typeof out.reply === "string" ? out.reply.trim() : ""
     if (!reply) throw new Error("empty chat reply")
     const task = typeof out.task === "string" && validPrompt(out.task) ? out.task.trim() : null
     // Chat replies are model calls — billed per call like every other model call.
     if (actor !== "agent") void debitCredits(userIdOf(actor), planKindOf(actor) ?? "free", 3, "model_chat").catch(() => {})
-    return Response.json({ reply, task })
-  } catch (error) {
-    console.error("console chat failed:", error)
-    return Response.json({ detail: "Could not generate a reply right now." }, { status: 503 })
+    return { reply, task }
+  }
+  const failed = { detail: "Could not generate a reply right now." }
+  const fail = (error: unknown) => console.error("console chat failed:", error)
+
+  if (body.stream !== true) {
+    try {
+      return Response.json(await generate())
+    } catch (error) {
+      fail(error)
+      return Response.json(failed, { status: 503 })
+    }
+  }
+
+  // One JSON object per line: {"partial"} while the reply is written, then the final result.
+  const encoder = new TextEncoder()
+  const lines = new ReadableStream<Uint8Array>({
+    async start(controller) {
+      // A browser that has gone away must not fail the model call.
+      const send = (value: object) => {
+        try { controller.enqueue(encoder.encode(JSON.stringify(value) + "\n")) } catch {}
+      }
+      let sent = ""
+      try {
+        const result = await generate((raw) => {
+          const partial = partialReply(raw)
+          if (partial !== sent) send({ partial: (sent = partial) })
+        })
+        send(result)
+      } catch (error) {
+        fail(error)
+        send(failed)
+      }
+      try { controller.close() } catch {}
+    },
+  })
+  return new Response(lines, {
+    headers: { "Content-Type": "application/x-ndjson", "Cache-Control": "no-cache, no-transform", "X-Accel-Buffering": "no" },
+  })
+}
+
+// The "reply" string out of a JSON object that is still being written.
+export function partialReply(raw: string): string {
+  const match = /"reply"\s*:\s*"((?:[^"\\]|\\.)*)/.exec(raw)
+  if (!match) return ""
+  try {
+    return JSON.parse(`"${match[1].replace(/\\u[0-9a-fA-F]{0,3}$/, "")}"`) as string
+  } catch {
+    return ""
   }
 }
 

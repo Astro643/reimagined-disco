@@ -236,7 +236,10 @@ async function renderSettings(
   extra: { error?: string; status?: number } = {},
 ) {
   const url = new URL(context.request.url)
-  const link = await discordLinkFor(user.id).catch(() => null)
+  // Started together, so the page waits only for the slowest lookup instead of all of them in turn.
+  const linkLookup = discordLinkFor(user.id).catch(() => null)
+  const runCountLookup = countRunsFor(user.id).catch(() => 0)
+  const errorsLookup = recentErrors(user.id).catch(() => [])
   let notice = noticeFor(url)
   const count = Number(url.searchParams.get("c"))
   if (url.searchParams.get("n") === "history-deleted" && Number.isInteger(count) && count >= 0 && count < 1e7) {
@@ -259,8 +262,10 @@ async function renderSettings(
       // The Composio SDK has no request timeout: a slow or hung API call would otherwise hold the
       // whole Settings page blank. Bound it — on timeout the catch below renders the page anyway
       // with the appsError note, and the in-flight call still warms the caches for the next load.
-      const bounded = <T,>(promise: Promise<T>) =>
-        Promise.race([promise, new Promise<never>((_, reject) => setTimeout(() => reject(new Error("Composio timed out")), 8_000))])
+      const bounded = <T,>(promise: Promise<T>, ms = 8_000) =>
+        Promise.race([promise, new Promise<never>((_, reject) => setTimeout(() => reject(new Error("Composio timed out")), ms))])
+      // The catalog only adds names and the picker, so it gets a shorter wait.
+      const catalogLookup = bounded(composio.toolkitCatalog(), 3_000).catch(() => null)
       const status = await bounded(composio.appStatus(user.id, appActor))
       apps = status.map((entry) => ({
         toolkit: entry.toolkit,
@@ -269,25 +274,26 @@ async function renderSettings(
       }))
       // The catalog doubles as the display-name source for every plan (cached ~10 min in composio.ts);
       // list-scoped plans just don't get the connect picker.
-      appCatalog = await bounded(composio.toolkitCatalog()).catch(() => null)
+      appCatalog = await catalogLookup
     } catch (error) {
       console.error("connected apps lookup failed:", error)
       appsError = true
       apps = (appScope ?? []).map((toolkit) => ({ toolkit, connected: false }))
     }
   }
+  const [link, runCount, errors] = await Promise.all([linkLookup, runCountLookup, errorsLookup])
   return context.render(
     <Document meta={settingsMeta}>
       <SettingsPage
         email={user.email ?? ""}
         plan={accountPlan(user)}
         guildName={link ? (link.guild_name ?? "your server") : null}
-        runCount={await countRunsFor(user.id).catch(() => 0)}
+        runCount={runCount}
         apps={apps}
         appsError={appsError}
         appCatalog={appCatalog}
         appCatalogOpen={appScope === null}
-        errors={await recentErrors(user.id).catch(() => [])}
+        errors={errors}
         notice={notice}
         error={extra.error}
       />

@@ -1,6 +1,7 @@
 import { serve } from "remix/node-fetch-server"
 
 import { auth } from "./app/lib/auth.ts"
+import { composioEnabled, toolkitCatalog } from "./app/lib/composio.ts"
 import { registerDiscordCommands } from "./app/lib/discord.ts"
 import { assertMailConfigured } from "./app/lib/mail.ts"
 import { expireTrials, initDb, pool, purgeStale, discordLinkFor, getPlanInfo, OPERATOR_USER_ID } from "./app/lib/db.ts"
@@ -73,6 +74,8 @@ if (process.env.NODE_ENV === "production") {
   const operatorKey = process.env.AGENT_API_KEY
   if (operatorKey && operatorKey.length < 24) console.warn("[security] AGENT_API_KEY is short; use at least 24 random characters.")
 }
+// Fetch the app list at startup so the first visitor does not wait for it.
+if (composioEnabled()) void toolkitCatalog().catch((error) => console.error("[composio] catalog warm-up failed:", error))
 void registerDiscordCommands().catch((error) => console.error("[discord] command registration failed:", error))
 setInterval(purge, PURGE_EVERY_MS).unref()
 setInterval(sweep, SCHEDULE_EVERY_MS).unref()

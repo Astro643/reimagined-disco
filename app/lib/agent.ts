@@ -37,6 +37,8 @@ export interface AgentPlan {
   gateScore?: number | null;
   // Tools excluded for this run — set by the mode/scope (e.g. Chat drops the shell), not a user toggle. The runner enforces them for the whole run.
   off?: ToolToggle[];
+  /** Connected apps the person switched off for this run. */
+  appsOff?: string[];
   // Text files the person attached (held in Postgres until the run starts, then copied into its sandbox).
   files?: PlanFile[];
 }
@@ -172,7 +174,7 @@ function parseAgentPlan(input: unknown): AgentPlan | AgentBlueprintPlan | { type
   if (!input || typeof input !== "object" || Array.isArray(input)) return null;
   const value = input as {
     type?: unknown; prompt?: unknown; summary?: unknown; steps?: unknown; answer?: unknown;
-    todos?: unknown; scratchpad?: unknown; off?: unknown; files?: unknown;
+    todos?: unknown; scratchpad?: unknown; off?: unknown; files?: unknown; appsOff?: unknown;
     route?: unknown; intent?: unknown; intentConfidence?: unknown;
     key?: unknown; inputs?: unknown;
   };
@@ -223,7 +225,13 @@ function parseAgentPlan(input: unknown): AgentPlan | AgentBlueprintPlan | { type
     intentConfidence: typeof value.intentConfidence === "number" ? value.intentConfidence : undefined,
     off: parseToolsOff(value.off).length ? parseToolsOff(value.off) : undefined,
     files: parsePlanFiles(value.files),
+    appsOff: parseAppsOff(value.appsOff),
   };
+}
+
+export function parseAppsOff(value: unknown): string[] | undefined {
+  const slugs = Array.isArray(value) ? value.filter((v): v is string => typeof v === "string" && /^[a-z0-9_-]{1,60}$/.test(v)).slice(0, 200) : []
+  return slugs.length ? slugs : undefined
 }
 
 export function parseAgentPlanInput(input: unknown): AgentPlan | AgentBlueprintPlan | null {

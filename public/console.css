@@ -232,7 +232,7 @@
 .cx .cp-msg{max-width:88%;font-size:14px;line-height:1.6;white-space:pre-wrap;overflow-wrap:anywhere}
 .cx .cp-msg.user{align-self:flex-end;background:#f0f1ee;border-radius:18px 18px 6px 18px;padding:9px 13px}
 .cx .cp-msg.bot{align-self:flex-start;padding:2px 2px}
-.cx .cp-msg.typing{color:var(--cx-faint);letter-spacing:.2em}
+.cx .cp-msg.typing{color:var(--cx-faint);font-variant-numeric:tabular-nums}
 .cx .cp-started{display:inline-flex;align-items:center;gap:8px;margin-top:8px;padding:5px 6.5px 5px 11.5px;border:1px solid var(--cx-line);border-radius:999px;font-size:12px;color:var(--cx-muted);background:#fff}
 .cx .cp-started button{padding:3px 10px;border-radius:999px;background:var(--cx-dark);color:#fff;font-size:12px}
 
@@ -744,9 +744,8 @@ button.cx-art{width:100%;font:inherit;text-align:left;cursor:pointer;color:inher
 .cx .cx-workspace-result,.cx .cx-art-grid.list .cx-art{width:100%;padding:14px 10px;border:0;border-bottom:1px solid var(--cx-line2);border-radius:0;background:none;box-shadow:none}
 .cx .cx-workspace-result:hover:not(:disabled),.cx .cx-art-grid.list button.cx-art:hover{background:var(--cx-hover)}
 .cx .cx-workspace-result{gap:3px}
-.cx .cx-workspace-result b{order:-1;font-size:14px;font-weight:500}
-.cx .cx-workspace-result small{order:2;font-size:12px;color:var(--cx-faint)}
-.cx .cx-workspace-result span{font-size:13px;color:var(--cx-muted);-webkit-line-clamp:2}
+.cx .cx-workspace-result b{font-size:16px;font-weight:500;line-height:1.4;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cx .cx-workspace-result span{font-size:14px;line-height:1.5;color:var(--cx-muted);-webkit-line-clamp:1}
 
 /* Automations */
 .cx .cx-automation-toolbar{gap:8px}
@@ -800,3 +799,9 @@ button.cx-art{width:100%;font:inherit;text-align:left;cursor:pointer;color:inher
 .cx .cx-skill svg{width:14px;height:14px}
 
 .cx [role=tabpanel][hidden]{display:none}
+
+/* On/off switch for a connected app */
+.cx .cx-switch{position:relative;flex:none;width:30px;height:18px;padding:0;border:0;border-radius:999px;background:var(--cx-line);cursor:pointer}
+.cx .cx-switch::after{content:"";position:absolute;top:2px;left:2px;width:14px;height:14px;border-radius:50%;background:#fff;box-shadow:0 1px 2px #0004}
+.cx .cx-switch[aria-checked="true"]{background:var(--cx-ok)}
+.cx .cx-switch[aria-checked="true"]::after{left:14px}

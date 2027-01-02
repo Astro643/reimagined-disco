@@ -45,6 +45,10 @@ export const Console = clientEntry(import.meta.url, function Console(handle: Han
   let chatDraft = ""
   let messages: ChatMsg[] = []
   let chatBusy = false
+  // What the thread is waiting on right now. Opening a saved session also sets chatBusy, but is not a wait on the model.
+  let waiting: { label: string; since: number } | null = null
+  // The Chat reply as far as it has been written.
+  let partial = ""
   let busy = false
   let input: HTMLTextAreaElement | undefined
   let codeInput: HTMLInputElement | undefined
@@ -895,6 +899,9 @@ export const Console = clientEntry(import.meta.url, function Console(handle: Han
     returnTo = null
   }
 
+  // At "/" the Console is the whole page: closing it would leave a blank screen.
+  const isWholePage = () => typeof location !== "undefined" && location.pathname === "/"
+
   const startNewSession = () => {
     if (busy || chatBusy || uploading) return
     selectedSessionId = ""
@@ -975,6 +982,7 @@ export const Console = clientEntry(import.meta.url, function Console(handle: Han
           ...(equipped && origin !== "task" ? { skill: equipped } : {}),
           tz: Intl.DateTimeFormat().resolvedOptions().timeZone,
           files: attachments.map((file) => file.id),
+          appsOff: [...appsOff()],
           // Search works in a limited sandbox: artifact files only, no shell commands.
           ...(origin === "chat" ? { scope: "search" } : {}),
         },
@@ -998,7 +1006,13 @@ export const Console = clientEntry(import.meta.url, function Console(handle: Han
     } catch {
       problem = "Network error. Please try again."
     }
-    if (plan && !problem) problem = await executePlan(plan, prompt, origin)
+    if (plan && !problem) {
+      if (waiting) {
+        waiting = { ...waiting, label: "Starting" }
+        refresh()
+      }
+      problem = await executePlan(plan, prompt, origin)
+    }
     busy = false
     if (!handle.signal.aborted) {
       const estimate = plan?.estimate_cents ? ` — about ${centsMoney(plan.estimate_cents)} of AI credits` : ""
@@ -1023,6 +1037,7 @@ export const Console = clientEntry(import.meta.url, function Console(handle: Han
     setDraft("")
     say("")
     chatBusy = true
+    waiting = { label: "Thinking", since: Date.now() }
     refresh()
     scrollDown()
     // A message that never got an answer goes back into the box, so it can be sent again without retyping.
@@ -1046,7 +1061,13 @@ export const Console = clientEntry(import.meta.url, function Console(handle: Han
         }
       }
       const r = await api<{ reply?: string; task?: string | null; code?: string; guest?: { remaining?: number } }>("/api/controller/chat", {
+        onPartial: (soFar) => {
+          partial = soFar
+          refresh()
+          scrollDown()
+        },
         body: {
+          stream: true,
           message: text,
           history,
           chatId: ensureChatId() || undefined,
@@ -1081,6 +1102,8 @@ export const Console = clientEntry(import.meta.url, function Console(handle: Han
       if (!handle.signal.aborted) unsend()
     } finally {
       chatBusy = false
+      waiting = null
+      partial = ""
       if (!handle.signal.aborted) {
         refresh()
         scrollDown()
@@ -1098,6 +1121,7 @@ export const Console = clientEntry(import.meta.url, function Console(handle: Han
     setDraft("")
     say("")
     chatBusy = true
+    waiting = { label: "Planning the work", since: Date.now() }
     refresh()
     scrollDown()
     ensureChatId()
@@ -1105,6 +1129,7 @@ export const Console = clientEntry(import.meta.url, function Console(handle: Han
     const problem = await startGoal(text, "computer")
     pushAssistant(problem ?? "On it — I'll work on that in your computer and report back.", !problem, lastRunId)
     chatBusy = false
+    waiting = null
     if (!handle.signal.aborted) {
       refresh()
       scrollDown()
@@ -1286,6 +1311,20 @@ export const Console = clientEntry(import.meta.url, function Console(handle: Han
   })
   const { chooseConsent, consentCard, limitCard, guestBlock, guestConsent, guestNote } = guests
 
+  // Status lines for the open conversation: the request being sent, then each of its unfinished runs.
+  const threadStatuses = () => {
+    if (waiting) return [waiting]
+    return items
+      .filter((item) => item.chatId && item.chatId === chatId && !FINAL.has(item.status))
+      .map((item) => ({
+        label:
+          item.status === "awaiting_approval"
+            ? "Waiting for your approval"
+            : (item.live || "Working") + (item.stepsDone ? ` (${item.stepsDone} ${item.stepsDone === 1 ? "step" : "steps"} done)` : ""),
+        since: item.ts,
+      }))
+  }
+
   // View layer, part 1 — run rows, empty states, chat thread, Discord connect panel.
   // State stays here; the views read and write it through this context.
   const viewCtx: ConsoleViewCtx = {
@@ -1294,6 +1333,8 @@ export const Console = clientEntry(import.meta.url, function Console(handle: Han
     focusInput,
     messages: () => messages,
     chatBusy: () => chatBusy,
+    statuses: () => threadStatuses(),
+    partial: () => partial,
     discord: () => discord,
     setCodeDraft: (value: string) => {
       codeDraft = value
@@ -1455,6 +1496,11 @@ export const Console = clientEntry(import.meta.url, function Console(handle: Han
     loaded = true
     const pollTimer = setInterval(() => void pollLists(), 30_000)
     handle.signal.addEventListener("abort", () => clearInterval(pollTimer), { once: true })
+    // Redraws once a second while something is pending, so the elapsed time moves.
+    const statusTimer = setInterval(() => {
+      if (isOpen && threadStatuses().length) refresh()
+    }, 1000)
+    handle.signal.addEventListener("abort", () => clearInterval(statusTimer), { once: true })
     refresh()
 
     // Everything opens in the Console: the home page shows it straight away.
@@ -1504,8 +1550,8 @@ export const Console = clientEntry(import.meta.url, function Console(handle: Han
       (event) => {
         if ((event.metaKey || event.ctrlKey) && !event.altKey && event.key.toLowerCase() === "k") {
           event.preventDefault()
-          if (isOpen) close()
-          else open()
+          if (!isOpen) open()
+          else if (!isWholePage()) close()
           return
         }
         if (event.key === "Escape") {
@@ -1523,7 +1569,7 @@ export const Console = clientEntry(import.meta.url, function Console(handle: Han
             refresh()
           } else if (drawerOpen) closeDrawer()
           else if (isOpen && menuOpen) closeMenu(true)
-          else if (isOpen) close()
+          else if (isOpen && !isWholePage()) close()
           return
         }
         if (event.key === "Tab" && isOpen && panel) {
@@ -1550,6 +1596,18 @@ export const Console = clientEntry(import.meta.url, function Console(handle: Han
     if (new URLSearchParams(window.location.search).has("console")) open()
   })
 
+  // Apps the person switched off, remembered per account in this browser.
+  const appsOffKey = () => "cx-apps-off:" + userId
+  const appsOff = (): Set<string> => {
+    try { return new Set<string>(JSON.parse(localStorage.getItem(appsOffKey()) ?? "[]")) } catch { return new Set() }
+  }
+  const toggleApp = (slug: string) => {
+    const off = appsOff()
+    if (!off.delete(slug)) off.add(slug)
+    try { localStorage.setItem(appsOffKey(), JSON.stringify([...off])) } catch {}
+    refresh()
+  }
+
   const connectorRow = (item: ConnectorItem, inDrawer = false) => {
     const requestKey = connectorRequestKey(item.name)
     return (
@@ -1557,12 +1615,14 @@ export const Console = clientEntry(import.meta.url, function Console(handle: Han
         <span class="cp-conn-ic" aria-hidden="true">{item.name.slice(0, 1)}</span>
         <span class="cp-conn-name">{item.name}</span>
         {item.connected ? (
-          <span class="cp-conn-on">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <path d="M5 12.5l4.5 4.5L19 7.5" />
-            </svg>
-            Connected
-          </span>
+          <button
+            class="cx-switch"
+            type="button"
+            role="switch"
+            aria-checked={appsOff().has(item.slug) ? "false" : "true"}
+            aria-label={"Use " + item.name}
+            mix={on("click", () => toggleApp(item.slug))}
+          />
         ) : !item.available ? (
           item.connectable === false ? null : connectors.canRequest ? (
             <button
@@ -1595,8 +1655,9 @@ export const Console = clientEntry(import.meta.url, function Console(handle: Han
   const connectorDirectory = (inDrawer = false) => {
     const query = connectorRequestKey(drawerSearch)
     const matches = connectors.items.filter((item) => !query || item.name.toLowerCase().includes(query) || item.slug.includes(query))
-    const common = matches.filter((item) => item.common)
-    const more = matches.filter((item) => !item.common)
+    const connected = matches.filter((item) => item.connected)
+    const common = matches.filter((item) => !item.connected && item.common)
+    const more = matches.filter((item) => !item.connected && !item.common)
     return (
       <>
         {connectors.state === "loading" && !connectors.items.length ? <p class={inDrawer ? "cp-drawer-status" : "cp-menu-note"}>Loading connectors…</p> : null}
@@ -1604,6 +1665,9 @@ export const Console = clientEntry(import.meta.url, function Console(handle: Han
         {connectors.state === "ready" && !connectors.enabled ? <p class={inDrawer ? "cp-drawer-status" : "cp-menu-note"}>Connectors are not available right now.</p> : null}
         {connectors.enabled ? (
           <>
+            {connectors.state === "ready" && !query ? <p class={inDrawer ? "cp-drawer-group" : "cp-conn-group"}>Connected</p> : null}
+            {connected.map((item) => connectorRow(item, inDrawer))}
+            {connectors.state === "ready" && !query && !connected.length ? <p class="cp-menu-note">No apps connected yet. Pick one below to get started.</p> : null}
             {common.length ? (
               <>
                 <p class={inDrawer ? "cp-drawer-group" : "cp-conn-group"}>Common</p>
@@ -2415,7 +2479,12 @@ export const Console = clientEntry(import.meta.url, function Console(handle: Han
         <aside class="cx-dock-bar" aria-label="Workspace">
           <nav class="cx-dock cx-glass" aria-label="Primary" style={{ "--cx-dock-at": String(dockIndex()) }}>
             {dockIndex() < 0 ? null : <span class="cx-dock-thumb" data-flow={dockFlow(dockIndex())} aria-hidden="true" />}
-            <a class="cx-dock-item" href="/" aria-label="Back to the site" title="Back to the site" mix={on("click", (event) => { event.preventDefault(); close() })}>
+            <a class="cx-dock-item" href="/" aria-label={isWholePage() ? "Home" : "Back to the site"} title={isWholePage() ? "Home" : "Back to the site"} mix={on("click", (event) => {
+              event.preventDefault()
+              if (!isWholePage()) return close()
+              selectedSessionId = ""
+              goView("home")
+            })}>
               <svg viewBox="0 0 24 24" aria-hidden="true">
                 <path d="M2.5 5h19L12 20.5z" fill="currentColor" />
               </svg>

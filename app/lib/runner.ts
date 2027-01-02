@@ -362,11 +362,12 @@ async function runAgent(runId: string) {
   const credits = { userId: run.user_id, plan: tier() }
   const approvalContext = () => ({ tainted: state.tainted === true, openNetwork: fullAccess() })
   // The apps this person has connected, told to the model each turn. Read once per run; a failed lookup means none.
-  const apps = await appsForPlanning(run.user_id, tier())
+  const allApps = await appsForPlanning(run.user_id, tier())
 
   // Tools the person switched off in the Console's + menu. Enforced here as well as in the plan, so a model that
   // ignores the note, or a plan edited by hand, still cannot use them.
   const off = new Set<ToolToggle>(plan.off ?? [])
+  const apps = allApps && plan.appsOff ? { ...allApps, usable: allApps.usable.filter((app) => !plan.appsOff!.includes(app)) } : allApps
   const switchedOff = (tool: string) =>
     (Object.keys(TOOL_TOGGLES) as ToolToggle[]).find((id) => off.has(id) && TOOL_TOGGLES[id].tool === tool)
 
@@ -380,7 +381,7 @@ async function runAgent(runId: string) {
     const guildId = call.tool.startsWith("discord_")
       ? ((await discordLinkFor(run.user_id).catch(() => null))?.guild_id ?? null)
       : null
-    const ctx = { runId, free: !fullAccess(), guildId, userId: run.user_id, plan: tier() }
+    const ctx = { runId, free: !fullAccess(), guildId, userId: run.user_id, plan: tier(), appsOff: plan.appsOff }
     if (await isCancelled(runId)) return { ok: false, output: "Cancelled by the user." }
     let result = await executeAgentTool(call, ctx)
     if (result.ok) return result

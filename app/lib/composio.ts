@@ -157,11 +157,22 @@ async function fetchAllToolkits(): Promise<{ slug: string; name: string; noAuth:
   return items.sort((a, b) => a.name.localeCompare(b.name))
 }
 
+let catalogRefresh: Promise<{ slug: string; name: string; noAuth: boolean; managedAuth: boolean }[]> | null = null
+
 export async function toolkitCatalog(): Promise<{ slug: string; name: string; noAuth: boolean; managedAuth: boolean }[]> {
-  if (catalogCache && Date.now() - catalogCache.at < CATALOG_CACHE_MS) return catalogCache.items
-  const items = await fetchAllToolkits()
-  catalogCache = { at: Date.now(), items }
-  return items
+  const fresh = catalogCache && Date.now() - catalogCache.at < CATALOG_CACHE_MS
+  if (!fresh && !catalogRefresh) {
+    catalogRefresh = fetchAllToolkits()
+      .then((items) => {
+        catalogCache = { at: Date.now(), items }
+        return items
+      })
+      .finally(() => { catalogRefresh = null })
+    // A failed background refresh keeps the old list; a caller with no list still sees the error.
+    catalogRefresh.catch(() => {})
+  }
+  // An older list is served at once while the new one loads.
+  return catalogCache ? catalogCache.items : catalogRefresh!
 }
 
 // Slugs in `scope` that need no connected account (null scope = every no-auth toolkit Composio has).
