@@ -1178,6 +1178,7 @@ async function guestChat(request: Request) {
     const out = await modalGenerateJson<{ reply?: unknown }>(
       JSON.stringify({ conversation: history, message }),
       CHAT_SYSTEM("not available (no account)", GUEST_PLAN) + skillNote(body.skill),
+      { think: false },
     )
     const reply = typeof out.reply === "string" ? out.reply.trim() : ""
     if (!reply) throw new Error("empty chat reply")
@@ -1230,6 +1231,7 @@ export async function consoleChat(context: { request: Request }) {
     const out = await modalGenerateJson<{ reply?: unknown; task?: unknown }>(
       JSON.stringify({ conversation: history, message }),
       CHAT_SYSTEM(discord, plan) + skillNote(body.skill),
+      { think: false },
     )
     const reply = typeof out.reply === "string" ? out.reply.trim() : ""
     if (!reply) throw new Error("empty chat reply")

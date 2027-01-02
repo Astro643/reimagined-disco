@@ -42,7 +42,12 @@ interface ChatMessage {
   content: string
 }
 
-async function postChat(messages: ChatMessage[], wantJson: boolean, stop?: string[]): Promise<string> {
+async function postChat(
+  messages: ChatMessage[],
+  wantJson: boolean,
+  stop?: string[],
+  think?: boolean,
+): Promise<string> {
   const res = await fetch(endpoint(), {
     method: "POST",
     headers: {
@@ -54,6 +59,9 @@ async function postChat(messages: ChatMessage[], wantJson: boolean, stop?: strin
       temperature: temperature(),
       max_tokens: maxTokens(),
       stream: true,
+      // llama-server chat_template_kwargs: thinking models (MiniCPM5, Qwen3…)
+      // can skip their reasoning pass per request. Omitted = template default.
+      ...(think === false ? { chat_template_kwargs: { enable_thinking: false } } : {}),
       ...(stop?.length ? { stop } : {}),
       ...(wantJson && jsonMode() ? { response_format: { type: "json_object" } } : {}),
     }),
@@ -95,13 +103,19 @@ async function postChat(messages: ChatMessage[], wantJson: boolean, stop?: strin
   return trimmed
 }
 
-export async function modalGenerateJson<T>(prompt: string, system: string): Promise<T> {
+export async function modalGenerateJson<T>(
+  prompt: string,
+  system: string,
+  opts?: { think?: boolean },
+): Promise<T> {
   const text = await postChat(
     [
       { role: "system", content: system },
       { role: "user", content: prompt },
     ],
     true,
+    undefined,
+    opts?.think,
   )
   // llama-server can wrap JSON in markdown fences despite the prompt.
   const fenced = /```(?:json)?\s*([\s\S]*?)```/.exec(text)
