@@ -79,18 +79,6 @@ export function bridgeBaseUrl(): string | null {
   }
 }
 
-// Hostname of the app, for the Free-plan sandbox egress allowlist (the bridge is the only
-// non-registry host a free box needs).
-export function bridgeHost(): string | null {
-  const base = bridgeBaseUrl();
-  if (!base) return null;
-  try {
-    return new URL(base).hostname.toLowerCase();
-  } catch {
-    return null;
-  }
-}
-
 // Bash prefix for runExecTool: installs /usr/local/bin/controller-call + its config on first
 // use, then runs the model's command. Returns "" when no public URL is configured (local dev
 // without a reachable origin) — the script then just has no bridge, same as before.

@@ -120,7 +120,6 @@ test("account artifacts and blueprint privacy persistence", { skip: !testUrl }, 
       await assert.rejects(db.markAccountDeleting("alice", true))
       await db.markAccountDeleting("alice", false, "not-the-owner")
       await assert.rejects(db.createRun("blocked", "alice", "agent", "blocked", {}))
-      await assert.rejects(db.createRunWithinLimit("blocked-cap", "alice", "agent", "blocked", {}, 100))
       await assert.rejects(db.saveUpload("blocked-file", "alice", "file.txt", "private"))
       await assert.rejects(db.saveChatSession("alice", "blocked-chat", []))
       await assert.rejects(db.saveDiscordConnection("alice", "guild-blocked", "Guild", "discord-user"))

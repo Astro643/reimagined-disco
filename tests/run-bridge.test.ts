@@ -4,7 +4,6 @@ import { describe, it } from "remix/test"
 import {
   BRIDGE_TOOLS,
   bridgeEnsurePrefix,
-  bridgeHost,
   bridgeToken,
   bridgeTokenOk,
 } from "../app/lib/run-bridge.ts"
@@ -33,7 +32,6 @@ describe("run bridge", () => {
       assert.ok(prefix.includes("/api/internal/run-tool"))
       assert.ok(prefix.includes("controller-call"))
       assert.ok(prefix.includes(bridgeToken("run-1")))
-      assert.equal(bridgeHost(), "controller.example.com")
     } finally {
       if (before === undefined) delete process.env.BETTER_AUTH_URL
       else process.env.BETTER_AUTH_URL = before

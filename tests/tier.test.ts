@@ -38,44 +38,23 @@ describe("trial", () => {
   })
 })
 
-import { afterEach } from "node:test"
-import { dailyRunLimit, intFromEnv, planKind, sandboxSecondsPerDay } from "../app/lib/tier.ts"
+import { intFromEnv, planKind } from "../app/lib/tier.ts"
 
-describe("plan caps", () => {
-  afterEach(() => {
-    for (const name of ["FREE_RUNS_PER_DAY", "TRIAL_RUNS_PER_DAY", "FREE_SANDBOX_MINUTES_PER_DAY", "TRIAL_SANDBOX_MINUTES_PER_DAY"]) {
-      delete process.env[name]
-    }
-  })
-
-  it("has sensible defaults, with Trial allowed more than Free but not unlimited", () => {
-    assert.equal(dailyRunLimit("free"), 10)
-    assert.equal(dailyRunLimit("trial"), 100)
-    assert.equal(sandboxSecondsPerDay("free"), 10 * 60)
-    assert.equal(sandboxSecondsPerDay("trial"), 30 * 60)
-    assert.ok(dailyRunLimit("trial") > dailyRunLimit("free"))
-    assert.ok(Number.isFinite(dailyRunLimit("trial")))
-  })
-
-  it("can be changed from the environment without a deploy", () => {
-    process.env.TRIAL_RUNS_PER_DAY = "25"
-    process.env.FREE_SANDBOX_MINUTES_PER_DAY = "3"
-    assert.equal(dailyRunLimit("trial"), 25)
-    assert.equal(sandboxSecondsPerDay("free"), 180)
-  })
-
-  it("ignores nonsense settings instead of removing the cap", () => {
-    for (const bad of ["", "abc", "-5", "0", "NaN"]) {
-      process.env.TRIAL_RUNS_PER_DAY = bad
-      assert.equal(dailyRunLimit("trial"), 100, bad)
-    }
-    assert.equal(intFromEnv("NOT_SET_ANYWHERE", 7), 7)
-  })
-
+describe("planKind", () => {
   it("works out which cap applies, treating an expired trial as no plan", () => {
     assert.equal(planKind({ plan: "free" }), "free")
     assert.equal(planKind({ plan: "trial", trialEndsAt: new Date(Date.now() + day) }), "trial")
     assert.equal(planKind({ plan: "trial", trialEndsAt: new Date(Date.now() - 1000) }), null)
     assert.equal(planKind(null), null)
+  })
+
+  it("intFromEnv falls back on unset or nonsense values", () => {
+    assert.equal(intFromEnv("NOT_SET_ANYWHERE", 7), 7)
+    process.env.INT_FROM_ENV_TEST = "abc"
+    try {
+      assert.equal(intFromEnv("INT_FROM_ENV_TEST", 7), 7)
+    } finally {
+      delete process.env.INT_FROM_ENV_TEST
+    }
   })
 })

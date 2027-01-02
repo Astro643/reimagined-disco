@@ -103,30 +103,6 @@ test("credit ledger persistence and spending limits", { skip: !testUrl }, async 
       assert.deepEqual(await credits.recentDebits("unknown"), [])
       assert.deepEqual(await credits.recentDebits(""), [])
     })
-    await t.test("daily run quotas are atomic, owner-scoped, and exclude old runs", async () => {
-      await q(`INSERT INTO "user" (id,name,email) VALUES ('quota','Quota','quota@example.test'),('quota-other','Other','quota-other@example.test')`)
-      await q("INSERT INTO runs (id,user_id,prompt,status,created_at) VALUES ('old-quota','quota','old','completed',now()-interval '25 hours')")
-      const attempts = await Promise.all(Array.from({ length: 10 }, (_, i) => db.createRunWithinLimit('quota-'+i,'quota','agent','test',{},3)))
-      assert.equal(attempts.filter(Boolean).length, 3)
-      assert.equal((await q("SELECT id FROM runs WHERE user_id='quota' AND created_at>now()-interval '24 hours'")).rowCount, 3)
-      assert.equal(await db.createRunWithinLimit('quota-over','quota','agent','test',{},3), false)
-      assert.equal(await db.createRunWithinLimit('quota-other-run','quota-other','agent','test',{},3), true)
-      assert.equal((await q("SELECT id FROM runs WHERE id='quota-over'")).rowCount, 0)
-    })
-    await t.test("sandbox usage adds concurrently without losing seconds or charging negative time", async () => {
-      const day = (await q("SELECT current_date::text AS day")).rows[0].day
-      await q("INSERT INTO sandbox_usage (user_id,day,seconds) VALUES ('time',$1::date-1,999)", [day])
-      assert.equal(await db.sandboxSecondsToday('time'), 0)
-      await Promise.all(Array.from({ length: 10 }, () => db.addSandboxSeconds('time', 2.9)))
-      await db.addSandboxSeconds('time', -10)
-      const today = await db.sandboxSecondsToday('time')
-      const endDay = (await q("SELECT current_date::text AS day")).rows[0].day
-      if (endDay === day) assert.equal(today, 20)
-      // A midnight rollover may split charges across days; the total must still be exact.
-      assert.equal(Number((await q("SELECT sum(seconds) AS total FROM sandbox_usage WHERE user_id='time'")).rows[0].total), 1019)
-      assert.equal(await db.sandboxSecondsToday('another-user'), 0)
-      assert.equal((await q("SELECT seconds FROM sandbox_usage WHERE user_id='time' AND day=$1::date-1", [day])).rows[0].seconds, 999)
-    })
   } finally {
     try {
       await appPool?.end()

@@ -7,7 +7,6 @@ import {
   modalTerminate,
   modalWriteFile,
 } from "./box-modal.ts"
-import { addSandboxSeconds } from "./db.ts"
 import { kvDel, kvGet, kvSet } from "./store.ts"
 import { creditBalances, debitCredits } from "./credits.ts"
 import type { PlanKind } from "./tier.ts"
@@ -163,9 +162,6 @@ export async function execInRunBox(
   } finally {
     if (plan !== "operator") {
       const seconds = Math.max(1, Math.ceil((Date.now() - started) / 1000))
-      void addSandboxSeconds(userId, seconds).catch(() => {})
-      // The balance can be drained between the pre-check and now (or by a manual adjustment): charge what is
-      // left rather than letting the command run free. The window for that is a few seconds on a single instance.
       void debitCredits(userId, plan, seconds, "sandbox_exec", runId)
         .then(async (debit) => {
           if (debit.ok) return

@@ -36,11 +36,3 @@ export function intFromEnv(name: string, fallback: number) {
   const n = Number(process.env[name])
   return Number.isFinite(n) && n > 0 ? Math.floor(n) : fallback
 }
-
-// Usage caps per rolling day. The operator's bearer API key is exempt. All of them can be changed without a deploy.
-export const dailyRunLimit = (kind: PlanKind) =>
-  kind === "free" ? intFromEnv("FREE_RUNS_PER_DAY", 10) : intFromEnv("TRIAL_RUNS_PER_DAY", 100)
-
-// Time a person's commands may run in the shared sandbox per day: it is the scarce resource.
-export const sandboxSecondsPerDay = (kind: PlanKind) =>
-  60 * (kind === "free" ? intFromEnv("FREE_SANDBOX_MINUTES_PER_DAY", 10) : intFromEnv("TRIAL_SANDBOX_MINUTES_PER_DAY", 30))

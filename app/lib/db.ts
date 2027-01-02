@@ -769,31 +769,6 @@ export async function decideRunApproval(id: string, token: string, approved: boo
   return rows.length > 0
 }
 
-// Creates a run unless the person already started `limit` runs in the last 24 hours. The count and the insert
-// happen under one per-person lock, so a burst of parallel requests cannot all pass the check.
-export async function createRunWithinLimit(
-  id: string,
-  userId: string,
-  kind: string,
-  prompt: string,
-  plan: unknown,
-  limit: number,
-): Promise<boolean> {
-  return db.transaction(async (tx) => {
-    if (userId !== OPERATOR_USER_ID) {
-      const owner = await tx.exec(sql`SELECT id,data_deletion_pending FROM "user" WHERE id=${userId} FOR UPDATE`) as { rows?: { id: string; data_deletion_pending: boolean }[] }
-      if (!owner.rows?.length || owner.rows[0].data_deletion_pending) throw new Error("This account is being deleted or no longer exists.")
-    }
-    await tx.exec(sql`SELECT pg_advisory_xact_lock(hashtext(${"runs:" + userId}))`)
-    const counted = (await tx.exec(sql`
-      SELECT count(*)::int AS n FROM runs WHERE user_id = ${userId} AND created_at > now() - interval '24 hours'
-    `)) as { rows?: { n: number }[] }
-    if ((counted.rows?.[0]?.n ?? 0) >= limit) return false
-    await tx.create(runs, { id, user_id: userId, kind, prompt, plan: asJson(plan ?? null) })
-    return true
-  })
-}
-
 // ---- Onboarding and personal data -----------------------------------------------------------------------------
 
 // A failed lookup counts as "done": a database hiccup must never trap someone in the welcome guide.
@@ -1129,20 +1104,3 @@ export async function dueSchedules(limit = 20): Promise<ScheduleRow[]> {
     FROM schedules WHERE enabled AND next_run_at <= now() ORDER BY next_run_at LIMIT ${limit}
   `) as Promise<ScheduleRow[]>
 }
-
-// ---- Shared-sandbox usage (per person, per day) ----------------------------------------------------------------
-
-export async function sandboxSecondsToday(userId: string) {
-  const rows = await select<{ seconds: number }>(
-    sql`SELECT seconds FROM sandbox_usage WHERE user_id = ${userId} AND day = current_date`,
-  )
-  return rows[0]?.seconds ?? 0
-}
-
-export async function addSandboxSeconds(userId: string, seconds: number) {
-  await db.exec(sql`
-    INSERT INTO sandbox_usage (user_id, day, seconds) VALUES (${userId}, current_date, ${Math.max(0, Math.floor(seconds))})
-    ON CONFLICT (user_id, day) DO UPDATE SET seconds = sandbox_usage.seconds + EXCLUDED.seconds
-  `)
-}
-
