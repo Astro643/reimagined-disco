@@ -41,7 +41,7 @@ Single Remix 3.5.0 app: marketing site + Console (Chat, Code, Search workspace, 
   latched `trialUsed` — once per account), free = core toolsets incl.
   `sandbox_exec` (30s cap, egress limited to registries/code hosts via
   `FREE_BOX_ALLOWED_DOMAINS` + built-ins), but no `sandbox_browse` (checked at preview and again before each tool runs in
-  `runner.ts`), `FREE_RUNS_PER_DAY` cap (default 10). `/plan` allows
+  `runner.ts`); usage is metered by compute credits (see "Sandboxes and usage caps"). `/plan` allows
   switching anytime; `expireTrials()` (hourly, in `purge`) nulls expired trial
   plans so users re-choose — trial shows grayed out after use.
 - Console tool controls and attachments (`ui/console.tsx`): Free exposes Web search and Code
@@ -190,12 +190,14 @@ Single Remix 3.5.0 app: marketing site + Console (Chat, Code, Search workspace, 
   `MODAL_LLM_TIMEOUT_MS`), hosted on Modal or a port-forwarded Namespace devbox
   (`scripts/devbox-ouro.ps1` wires the latter). Plan, turn, subagent helper loops, critic and Console
   chat all go through it; there is no hosted-LLM fallback. All llama-server calls send
-  `response_format: json_object` unless `MODAL_LLM_JSON_MODE=off`. Eligible saved automations can bypass model planning; other requests that reach the planner go
-  to the model. The old Discord fast lane is retired (the on-device agent was
-  removed; `app/lib/fastlane.ts` retains the live `fetchGuildEntities` and `fetchMemberName` helpers plus legacy planner code and unit
-  tests). `app/lib/intent.ts`'s classifier and `gate.ts`'s `discordScore()` still annotate
-  each plan with `intent`/`intentConfidence`/`gateScore` for trajectory metadata only —
-  they no longer route anything. Completed runs log
+  `response_format: json_object` unless `MODAL_LLM_JSON_MODE=off`. Preview routing is a cascade:
+  `matchBlueprintRoute` (saved automations, deterministic, billed `BLUEPRINT_ROUTE_CENTS`) → the fast lane
+  (`fastLanePlan`/`webSearchPlan`/`webSearchMultiPlan` + the local `classifyIntent` — deterministic, no model
+  call, gated on no tool restrictions/skills; Discord grammars only when a server is connected) → the planner
+  model. Successful agent runs are distilled into new blueprints by `learnBlueprintFromRun`
+  (`app/lib/blueprint-learn.ts` — read-only tools only, 2¢ synthesis, `AUTO_BLUEPRINTS=0` disables, capped at
+  40 active keys per user). `app/lib/intent.ts`'s classifier and `gate.ts`'s `discordScore()` also annotate
+  each plan with `intent`/`intentConfidence`/`gateScore` for trajectory metadata. Completed runs log
      one `[trajectory]` JSONL line (only when `LOG_TRAJECTORIES=1`; off by default because it
      writes prompts and tool outputs to process logs, which the privacy policy's 30-day deletion does not cover) (steps + answer + route/intent/gateScore +
      `backend` = `llmBackend()` (`modal`) — kept on trajectory rows so future
@@ -324,12 +326,11 @@ service that does not follow this Blueprint. Existing runtime secrets must remai
   pass the database in (`LinkCodeStore`) instead of importing it.
 
 ## Sandboxes and usage caps
-- AI credits (`app/lib/credits.ts`): Trial grants $12 weekly and $50 monthly; Free grants $2.50 weekly and $10 monthly.
-  Priced actions debit both allowances, alongside the run and sandbox caps below.
-- Every run gets its *own* Modal sandbox (own network policy, nothing shared between people) and there is no limit on how
-  many run at once. Modal reaps an idle box after its idle timeout; a reclaimed sandbox loses its files and the tool says so.
-- Caps (tier.ts, env-tunable): runs/day `FREE_RUNS_PER_DAY`=10, `TRIAL_RUNS_PER_DAY`=100; shell minutes/day
-  `FREE_SANDBOX_MINUTES_PER_DAY`=10, `TRIAL_SANDBOX_MINUTES_PER_DAY`=30. The operator bearer key is uncapped.
+- AI credits (`app/lib/credits.ts`) are the only usage cap: Trial grants $12 weekly and $50 monthly; Free grants
+  $2.50 weekly and $10 monthly. Every model call and paid tool debits both allowances in real time
+  (`debitCredits`); there are no per-day run or sandbox-minute caps — the pre-credit helpers were removed.
+- Every run gets its *own* sandbox and there is no limit on how many run at once. An idle box is reclaimed and
+  loses its files; the tool says so.
 - Browser sessions bill per minute, so `sandbox_browse` sessions are limited by a gate (`DbSandboxGate` in
   `lib/gate-db.ts`, `steelGate` in `agent-tools.ts`): slots, waiters and idle/max-hold leases live in Postgres
   (`gate_holders`, `gate_served`), so any number of instances shares one budget. Grants serialize on a

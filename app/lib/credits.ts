@@ -180,20 +180,20 @@ export async function debitCredits(
 }
 
 // Rough pre-run cost shown at preview (informational only — real debits are per call). Mirrors the debit
-// prices in agent-tools.ts/agent.ts: 2¢ plan call, ~2¢ of turn calls per step, 1¢ critic, plus per-tool prices.
+// prices in agent-tools.ts/agent.ts: 6¢ plan call, ~3¢ of turn calls per step, 3¢ critic, plus per-tool prices.
 const ESTIMATE_TOOL_CENTS: Record<string, number> = {
-  sandbox_web_search: 4, // 3¢ Parallel / 5¢ Exa — midpoint
-  sandbox_research: 50,
-  sandbox_browse: 30, // ~3 minutes at 10¢/min
-  sandbox_exec: 15, // ~15 seconds at 1¢/sec
-  http_request: 1,
-  composio_execute: 1,
-  composio_write: 1,
+  sandbox_web_search: 10, // 8¢ Parallel / 12¢ Exa — midpoint
+  sandbox_research: 150,
+  sandbox_browse: 75, // ~3 minutes at 25¢/min
+  sandbox_exec: 30, // ~15 seconds at 2¢/sec
+  http_request: 3,
+  composio_execute: 4,
+  composio_write: 4,
 }
 export function estimatePlanCents(steps: { tool: string }[], plan?: string | null): number {
   const tools = steps.reduce((sum, step) => sum + (ESTIMATE_TOOL_CENTS[step.tool] ?? 0), 0)
-  // Plan call (2¢) + one turn per step + critic (1¢), plus slack for extra turns and parse resamples.
-  return 2 + steps.length * 3 + 1 + tools
+  // Plan call (6¢) + one turn per step (3¢) + critic (3¢), plus slack for extra turns and parse resamples.
+  return 6 + steps.length * 3 + 3 + tools
 }
 
 export interface CreditLedgerRow {

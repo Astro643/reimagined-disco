@@ -162,7 +162,7 @@ export async function execInRunBox(
   } finally {
     if (plan !== "operator") {
       const seconds = Math.max(1, Math.ceil((Date.now() - started) / 1000))
-      void debitCredits(userId, plan, seconds, "sandbox_exec", runId)
+      void debitCredits(userId, plan, seconds * 2, "sandbox_exec", runId)
         .then(async (debit) => {
           if (debit.ok) return
           const cents = Math.min(debit.weekLeft, debit.monthLeft)

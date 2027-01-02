@@ -24,7 +24,7 @@ const MAX_CALLS = 8 // longer runs are too run-specific to distill into a bluepr
 const MAX_ACTIVE_KEYS = 40 // catalog hygiene: stop learning once the library is full
 const MAX_INPUTS = 5
 const MAX_NODES = MAX_CALLS
-const LEARN_COST_CENTS = 1
+const LEARN_COST_CENTS = 2
 
 interface LearnedCall {
   tool: string

@@ -369,11 +369,11 @@ export interface ModelCredits {
 const OUT_OF_CREDITS_ANSWER =
   "This account is out of compute credits for the current cycle — they refill weekly and monthly. The person can see the balance under Usage in the Console."
 
-// The plan call costs 2¢. Refusing returns an answer (not a plan), so preview shows the person a message and
+// The plan call costs 6¢. Refusing returns an answer (not a plan), so preview shows the person a message and
 // no run ever starts — the same shape an ambiguous request already produces.
 async function chargeModelPlan(credits: ModelCredits | undefined): Promise<{ type: "answer"; answer: string } | null> {
   if (!credits) return null
-  const debit = await debitCredits(credits.userId, credits.plan, 2, "model_plan").catch(() => null)
+  const debit = await debitCredits(credits.userId, credits.plan, 6, "model_plan").catch(() => null)
   if (!debit || debit.ok) return null
   return { type: "answer", answer: debit.detail ? `Out of compute credits: ${debit.detail}.` : OUT_OF_CREDITS_ANSWER }
 }
@@ -389,7 +389,7 @@ export async function generateAgentPlan(
     off?: ToolToggle[]
     files?: PlanFile[]
     guildEntities?: () => Promise<GuildEntities | null>
-    // Billing identity for the model call (2¢). Omit for the operator and in tests.
+    // Billing identity for the model call (6¢). Omit for the operator and in tests.
     credits?: ModelCredits
     // Saved blueprint catalog the model may route to (see blueprintsNote).
     blueprints?: BlueprintCatalogEntry[]
@@ -417,7 +417,7 @@ export async function generateAgentPlan(
   if (opts?.discordConnected === false) system += NO_DISCORD_NOTE;
   const meta = { intent: intent.label, intentConfidence: intent.confidence, gateScore };
   const modelResult = await generateValidated(request, system, parseAgentPlan);
-  // The model call is billed (2¢); an empty balance turns the preview into a plain answer instead of a plan.
+  // The model call is billed (6¢); an empty balance turns the preview into a plain answer instead of a plan.
   const charge = await chargeModelPlan(opts?.credits);
   if (charge) return charge;
   console.info(
@@ -636,9 +636,9 @@ export async function generateAgentTurn(
     const raw = tags
       ? await modalGenerateAgentTurn(system, chat as AgentChatTurn[])
       : await modalGenerateJson<unknown>(prompt, system);
-    // Every model response is billed (1¢), including ones that fail to parse — the tokens were still spent.
+    // Every model response is billed (3¢), including ones that fail to parse — the tokens were still spent.
     if (opts?.credits) {
-      const debit = await debitCredits(opts.credits.userId, opts.credits.plan, 1, "model_turn").catch(() => null)
+      const debit = await debitCredits(opts.credits.userId, opts.credits.plan, 3, "model_turn").catch(() => null)
       // Out of credits ends the run gracefully with an answer instead of throwing — the person sees why
       // it stopped and keeps whatever the earlier steps produced.
       if (debit && !debit.ok) {

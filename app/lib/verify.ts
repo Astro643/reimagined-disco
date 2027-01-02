@@ -72,7 +72,7 @@ export async function critiqueRun(input: CriticInput): Promise<CriticVerdict | n
     );
     // Every critic response is billed (1¢) like any other model call; out of credits just means no review.
     if (input.credits) {
-      const debit = await debitCredits(input.credits.userId, input.credits.plan, 1, "model_critic").catch(() => null);
+      const debit = await debitCredits(input.credits.userId, input.credits.plan, 3, "model_critic").catch(() => null);
       if (debit && !debit.ok) return null;
     }
     return parseCriticVerdict(raw);

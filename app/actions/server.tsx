@@ -15,7 +15,8 @@ import { matchToolkit, pickConnectors } from "../lib/connectors.ts"
 import { uploadLimitBytes } from "../lib/upload-limits.ts"
 import { knowledgeFacts } from "../lib/knowledge.ts"
 import { modalGenerateJson, modalGenerateJsonTurns, modalLlmEnabled } from "../lib/modal-llm.ts"
-import { fetchGuildEntities } from "../lib/fastlane.ts"
+import { fetchGuildEntities, fastLanePlan, webSearchMultiPlan, webSearchPlan } from "../lib/fastlane.ts"
+import { classifyIntent } from "../lib/intent.ts"
 import {
   countPendingUploads,
   countSchedulesFor,
@@ -187,8 +188,8 @@ function planKindOf(actor: SessionUser | "agent" | "unverified") {
 
 // Deterministic blueprint routing skips the planner model entirely. The credit ledger is
 // integer cents (debitCredits floors), so the smallest non-zero fee is 1¢ — the blueprint still
-// costs far less than the AI path (2¢ plan call + turn calls + critic). Set to 0 for free routing.
-const BLUEPRINT_ROUTE_CENTS = 1
+// costs far less than the AI path (6¢ plan call + turn calls + critic). Set to 0 for free routing.
+const BLUEPRINT_ROUTE_CENTS = 2
 
 async function ownedRun(request: Request, id: string): Promise<RunRow | Response> {
   const actor = await actorOrDeny(request)
@@ -367,6 +368,22 @@ export async function agentPreview(context: { request: Request }) {
         )
       }
     }
+    // Fast lane: prompts the slot grammars fully express (Discord actions, web searches) get a
+    // deterministic plan with no model call — instant and free. Same gate as the blueprint
+    // route: explicit tool restrictions or skill instructions mean the planner must see the
+    // request. Anything the grammars can't fully parse returns null and falls through to the
+    // model below, which still gets the scored blueprint catalog.
+    let fastPlan: AgentPlan | null = null
+    if (!off.length && !skill) {
+      const intent = classifyIntent(prompt)
+      // Discord grammars resolve names against the live guild (60s-cached); without a connected
+      // server they could only fire on raw IDs, so they're skipped — web search needs no Discord.
+      const entities = discordConnected && guildId ? await fetchGuildEntities(guildId).catch(() => null) : null
+      fastPlan =
+        (discordConnected ? await fastLanePlan(prompt, intent, entities) : null) ??
+        webSearchMultiPlan(prompt, intent) ??
+        webSearchPlan(prompt, intent)
+    }
     const planOpts = {
       discordConnected,
       plan: free ? ("free" as const) : ("full" as const),
@@ -380,7 +397,7 @@ export async function agentPreview(context: { request: Request }) {
       // Saved automations the model may route to instead of writing steps (see blueprintsNote).
       blueprints: await blueprintCatalogFor(userIdOf(actor), prompt).catch(() => undefined),
     }
-    const result = await generateAgentPlan(skill ? `${prompt}\n\n(Instructions: ${skill})` : prompt, planOpts)
+    const result = fastPlan ?? (await generateAgentPlan(skill ? `${prompt}\n\n(Instructions: ${skill})` : prompt, planOpts))
     // The runner enforces both for the whole run, so they travel inside the plan.
     if (result.type === "plan") {
       if (off.length) result.off = off
@@ -1253,7 +1270,7 @@ export async function consoleChat(context: { request: Request }) {
     if (!reply) throw new Error("empty chat reply")
     const task = typeof out.task === "string" && validPrompt(out.task) ? out.task.trim() : null
     // Chat replies are model calls — billed per call like every other model call.
-    if (actor !== "agent") void debitCredits(userIdOf(actor), planKindOf(actor) ?? "free", 1, "model_chat").catch(() => {})
+    if (actor !== "agent") void debitCredits(userIdOf(actor), planKindOf(actor) ?? "free", 3, "model_chat").catch(() => {})
     return Response.json({ reply, task })
   } catch (error) {
     console.error("console chat failed:", error)

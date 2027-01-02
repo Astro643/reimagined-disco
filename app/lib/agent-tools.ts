@@ -485,7 +485,7 @@ async function runResearchTool(call: AgentToolCall, ctx?: AgentToolContext): Pro
     return { ok: false, output: "Deep research is not configured on this server (PARALLEL_API_KEY)." };
   }
   // Flat price per call, taken before the (minutes-long, billed) Parallel task is started.
-  const blocked = await chargeCredits(ctx, 50, "sandbox_research");
+  const blocked = await chargeCredits(ctx, 150, "sandbox_research");
   if (blocked) return blocked;
   const output = await parallelTaskResearch(objective);
   if (output === null) return { ok: false, output: "Research is not configured on this server (PARALLEL_API_KEY / PARALLEL_TASK_PROCESSOR)." };
@@ -506,7 +506,7 @@ async function runWebSearch(call: AgentToolCall, ctx?: AgentToolContext): Promis
   const paid = paidSearchFor(ctx?.plan);
   if (paid) {
     // The provider is billed per query, so the credit is taken before the call: Exa costs more than Parallel.
-    const blocked = await chargeCredits(ctx, paid === "exa" ? 5 : 3, paid === "exa" ? "web_search_exa" : "web_search_parallel");
+    const blocked = await chargeCredits(ctx, paid === "exa" ? 12 : 8, paid === "exa" ? "web_search_exa" : "web_search_parallel");
     if (blocked) return blocked;
     const results = paid === "exa" ? await exaSearch(query) : await parallelSearch(query);
     if (results) return { ok: true, output: clip(JSON.stringify(results, null, 2)) };
@@ -538,13 +538,13 @@ const steelGate = new DbSandboxGate({
   evict: (runId) => releaseSteelSession(runId),
 });
 
-// Debits the session's elapsed minutes (10¢ each, rounded up) exactly once — the meta entry is the guard.
+// Debits the session's elapsed minutes (25¢ each, rounded up) exactly once — the meta entry is the guard.
 function chargeSteelSession(runId: string) {
   const meta = steelSessionMeta.get(runId);
   if (!meta) return;
   steelSessionMeta.delete(runId);
   const minutes = Math.max(1, Math.ceil((Date.now() - meta.startedAt) / 60_000));
-  void debitCredits(meta.userId, meta.plan, minutes * 10, "sandbox_browse", runId).catch(() => {});
+  void debitCredits(meta.userId, meta.plan, minutes * 25, "sandbox_browse", runId).catch(() => {});
 }
 
 function releaseSteelSession(runId: string) {
@@ -818,7 +818,7 @@ async function runHttpTool(call: AgentToolCall, ctx?: AgentToolContext): Promise
 
   // Every call is a billed request, so the credit is taken once the arguments are known-good but before the
   // first fetch — a refused call never reaches the network.
-  const blocked = await chargeCredits(ctx, 1, "http_request");
+  const blocked = await chargeCredits(ctx, 3, "http_request");
   if (blocked) return blocked;
 
   try {
@@ -984,10 +984,10 @@ export async function executeAgentTool(call: AgentToolCall, ctx?: AgentToolConte
       // The plan decides which connected apps this person may use (full catalog on Trial, a fixed
       // list on Free); composio.ts enforces it again on every call.
       const actor = ctx.plan === "operator" ? "trial" : (ctx.plan ?? "free");
-      // Composio bills per execution: writes cost 1¢, read-only slugs stay free. The charge goes first so an
+      // Composio bills per execution: writes cost 4¢, read-only slugs stay free. The charge goes first so an
       // empty balance refuses the write instead of performing it.
       if (call.tool === "composio_execute" && !isReadOnlyComposioSlug(call.arguments?.tool_slug)) {
-        const blocked = await chargeCredits(ctx, 1, "composio_write");
+        const blocked = await chargeCredits(ctx, 4, "composio_write");
         if (blocked) return blocked;
       }
       return call.tool === "composio_search_tools"

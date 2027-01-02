@@ -50,7 +50,7 @@ describe("remainingCents", () => {
 describe("estimatePlanCents", () => {
   it("prices plan + turns + critic plus per-tool costs", () => {
     const est = estimatePlanCents([{ tool: "sandbox_web_search" }, { tool: "sandbox_exec" }], "free")
-    assert.equal(est, 2 + 2 * 3 + 1 + 4 + 15)
+    assert.equal(est, 6 + 2 * 3 + 3 + 10 + 30)
     assert.ok(estimatePlanCents([], "free") > 0)
   })
 })
@@ -95,10 +95,10 @@ describe("credit boundary regressions", () => {
   it("estimates mixed tool premiums without charging unknown tools", () => {
     const tools = ["sandbox_web_search", "sandbox_research", "sandbox_browse", "sandbox_exec", "http_request", "composio_execute", "composio_write", "unknown"]
     const steps = tools.map(tool => ({ tool }))
-    const expected = 3 + 3 * tools.length + 4 + 50 + 30 + 15 + 1 + 1 + 1
+    const expected = 9 + 3 * tools.length + 10 + 150 + 75 + 30 + 3 + 4 + 4
     assert.equal(estimatePlanCents(steps, "free"), expected)
     assert.equal(estimatePlanCents(steps, "trial"), expected)
-    assert.equal(estimatePlanCents([]), 3)
+    assert.equal(estimatePlanCents([]), 9)
     assert.deepEqual(steps.map(step => step.tool), tools)
   })
 })
