@@ -14,7 +14,7 @@ import { appsForPlanning, composioEnabled } from "../lib/composio-config.ts"
 import { matchToolkit, pickConnectors } from "../lib/connectors.ts"
 import { uploadLimitBytes } from "../lib/upload-limits.ts"
 import { knowledgeFacts } from "../lib/knowledge.ts"
-import { modalGenerateJson, modalLlmEnabled } from "../lib/modal-llm.ts"
+import { modalGenerateJson, modalGenerateJsonTurns, modalLlmEnabled } from "../lib/modal-llm.ts"
 import { fetchGuildEntities } from "../lib/fastlane.ts"
 import {
   countPendingUploads,
@@ -1105,15 +1105,18 @@ Return exactly one JSON object: {"reply": string, "task": string | null}.
 Product facts:
 ${knowledgeFacts()}`
 
-function cleanHistory(body: Record<string, unknown>) {
-  return (Array.isArray(body.history) ? body.history.slice(-MAX_HISTORY) : [])
+// Chat history as real model turns (user/assistant), capped like the old
+// JSON-blob history was. Accepts either wire shape: client `history` entries
+// ({role,text}) or saved chat_sessions messages (SavedMessage, same fields).
+function historyTurns(raw: unknown): { role: "user" | "assistant"; content: string }[] {
+  return (Array.isArray(raw) ? raw.slice(-MAX_HISTORY) : [])
     .filter(
       (m): m is { role: string; text: string } =>
         !!m && typeof m === "object" &&
         ((m as { role?: unknown }).role === "user" || (m as { role?: unknown }).role === "assistant") &&
         typeof (m as { text?: unknown }).text === "string",
     )
-    .map((m) => ({ role: m.role, text: String(m.text).slice(0, 1200) }))
+    .map((m) => ({ role: m.role as "user" | "assistant", content: String(m.text).slice(0, 1200) }))
 }
 
 // ---- Guest Search: a few free messages without an account ---------------------------------------------------------
@@ -1170,14 +1173,14 @@ async function guestChat(request: Request) {
     )
   }
 
-  const history = cleanHistory(body)
+  const turns = [...historyTurns(body.history), { role: "user" as const, content: message }]
   const canned = skillInstructions(body.skill) ? null : chatReply(message, { discord: "not connected", plan: "none" })
   if (canned) return Response.json({ reply: canned, task: null, guest: verdict }, { headers })
   try {
     if (!modalLlmEnabled()) throw new Error("MODAL_LLM_URL is not configured")
-    const out = await modalGenerateJson<{ reply?: unknown }>(
-      JSON.stringify({ conversation: history, message }),
+    const out = await modalGenerateJsonTurns<{ reply?: unknown }>(
       CHAT_SYSTEM("not available (no account)", GUEST_PLAN) + skillNote(body.skill),
+      turns,
       { think: false },
     )
     const reply = typeof out.reply === "string" ? out.reply.trim() : ""
@@ -1203,7 +1206,20 @@ export async function consoleChat(context: { request: Request }) {
   if (!message) return Response.json({ detail: "message is required" }, { status: 400 })
 
   const kind = planKindOf(actor)
-  const history = cleanHistory(body)
+
+  // Stateful chat: the saved chat_sessions row is the source of truth — load it
+  // by id so the model sees real prior turns even across devices/reloads. The
+  // client's last-8 history is the fallback (new chats, guests handled above,
+  // bearer-key actor has no account). The current message is always appended.
+  let turns = historyTurns(body.history)
+  const chatId = validChatId(body.chatId) ? body.chatId : null
+  if (actor !== "agent" && chatId) {
+    try {
+      const saved = historyTurns(cleanMessages(await getChatMessages(actor.id, chatId)))
+      if (saved.length) turns = saved
+    } catch {}
+  }
+  turns.push({ role: "user", content: message })
 
   let discord = "not connected"
   try {
@@ -1228,9 +1244,9 @@ export async function consoleChat(context: { request: Request }) {
 
   try {
     if (!modalLlmEnabled()) throw new Error("MODAL_LLM_URL is not configured")
-    const out = await modalGenerateJson<{ reply?: unknown; task?: unknown }>(
-      JSON.stringify({ conversation: history, message }),
+    const out = await modalGenerateJsonTurns<{ reply?: unknown; task?: unknown }>(
       CHAT_SYSTEM(discord, plan) + skillNote(body.skill),
+      turns,
       { think: false },
     )
     const reply = typeof out.reply === "string" ? out.reply.trim() : ""

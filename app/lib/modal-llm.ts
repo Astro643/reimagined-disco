@@ -103,6 +103,12 @@ async function postChat(
   return trimmed
 }
 
+function parseJsonText<T>(text: string): T {
+  // llama-server can wrap JSON in markdown fences despite the prompt.
+  const fenced = /```(?:json)?\s*([\s\S]*?)```/.exec(text)
+  return JSON.parse((fenced ? fenced[1] : text).trim()) as unknown as T
+}
+
 export async function modalGenerateJson<T>(
   prompt: string,
   system: string,
@@ -117,9 +123,23 @@ export async function modalGenerateJson<T>(
     undefined,
     opts?.think,
   )
-  // llama-server can wrap JSON in markdown fences despite the prompt.
-  const fenced = /```(?:json)?\s*([\s\S]*?)```/.exec(text)
-  return JSON.parse((fenced ? fenced[1] : text).trim()) as unknown as T
+  return parseJsonText<T>(text)
+}
+
+// Same JSON contract as modalGenerateJson but takes real chat turns — used by
+// Console chat so saved history reaches the model as messages, not a JSON blob.
+export async function modalGenerateJsonTurns<T>(
+  system: string,
+  turns: { role: "user" | "assistant"; content: string }[],
+  opts?: { think?: boolean },
+): Promise<T> {
+  const text = await postChat(
+    [{ role: "system", content: system }, ...turns],
+    true,
+    undefined,
+    opts?.think,
+  )
+  return parseJsonText<T>(text)
 }
 
 export interface AgentChatTurn {

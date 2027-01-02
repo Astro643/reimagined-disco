@@ -1049,6 +1049,7 @@ export const Console = clientEntry(import.meta.url, function Console(handle: Han
         body: {
           message: text,
           history,
+          chatId: ensureChatId() || undefined,
           ...(equipped ? { skill: equipped } : {}),
           ...(isGuest ? { consent: consent === "accepted" ? "accepted" : "rejected" } : {}),
         },
