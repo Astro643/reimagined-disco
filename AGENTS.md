@@ -72,7 +72,9 @@ Single Remix 3.5.0 app: marketing site + Console (Chat, Code, Search workspace, 
   premium gating through `execute()` (Free helpers never see `sandbox_browse`),
   depth 1 — a helper that emits `delegate` is refused in-band. The mode/scope `off` list
   (Chat drops `code` only, so helpers remain available there on Trial) and the daily quota
-  are the only gates. Consecutive read-only plan steps and
+  are the only gates. Each finished helper's calls are summarized by `subagentLabel` into
+  `state.subagents` and surfaced on the run result (`formatResult` lists them under "What I did:").
+  Consecutive read-only plan steps and
   `{"type":"tools"}` bursts always run as parallel batches (`MAX_PARALLEL_CALLS`=4) — the runner
   never auto-delegates.
 - Agent pipeline (in-process, durable via Postgres): `app/lib/runner.ts`

@@ -29,6 +29,7 @@ import {
   SUBAGENT_MAX_TURNS,
   subagentDailyKey,
   subagentDelegateBrief,
+  subagentLabel,
 } from "./subagent.ts"
 import { llmBackend } from "./modal-llm.ts"
 import { kvTryIncrement } from "./store.ts"
@@ -87,6 +88,8 @@ interface AgentState {
   criticRetries?: number
   // Helpers spawned by this run so far — the per-run subagent cap survives restarts via state.
   subagentsUsed?: number
+  // One entry per finished helper job: what it looked up, for the run result.
+  subagents?: { label: string; lookups: number }[]
 }
 
 // A fresh run starts with the plan's own steps as its todo list, so the model always sees what the run set out
@@ -114,6 +117,7 @@ function initialAgentState(run: RunRow, plan: AgentPlan): AgentState {
     scratchpad: prior?.scratchpad ?? plan.scratchpad,
     criticRetries: prior?.criticRetries,
     subagentsUsed: prior?.subagentsUsed,
+    subagents: prior?.subagents,
   }
 }
 
@@ -470,11 +474,12 @@ async function runAgent(runId: string) {
   // to ok:false and the caller reports it — delegation can never lose the work.
   const runSubagentJob = async (
     brief: string,
-  ): Promise<{ ok: boolean; output: string; tainted: boolean; cancelled?: boolean }> => {
+  ): Promise<{ ok: boolean; output: string; tainted: boolean; cancelled?: boolean; calls: AgentToolCall[] }> => {
     const inner: AgentState = { messages: [{ role: "user", content: brief }], steps: [], queue: [] }
+    const calls: AgentToolCall[] = []
     let tainted = false
     for (let turn = 0; turn < SUBAGENT_MAX_TURNS; turn++) {
-      if (await isCancelled(runId)) return { ok: false, output: "Cancelled by the user.", tainted, cancelled: true }
+      if (await isCancelled(runId)) return { ok: false, output: "Cancelled by the user.", tainted, cancelled: true, calls }
       inner.messages = compactMessages(inner.messages)
       let agentTurn: AgentTurn
       try {
@@ -488,7 +493,7 @@ async function runAgent(runId: string) {
         break // model failure — fall through to the synthesized summary below
       }
       if (agentTurn.type === "final") {
-        return { ok: true, output: agentTurn.answer.slice(0, 4000), tainted }
+        return { ok: true, output: agentTurn.answer.slice(0, 4000), tainted, calls }
       }
       if (agentTurn.type === "delegate") {
         // Depth 1: helpers cannot spawn helpers. Refuse in-band so the message
@@ -520,7 +525,8 @@ async function runAgent(runId: string) {
       // research-only or includes writes, sends or deletes. Calls run sequentially so
       // ordering is preserved; execute() still enforces plan, toggles and premium rules.
       for (const entry of wanted) {
-        if (await isCancelled(runId)) return { ok: false, output: "Cancelled by the user.", tainted, cancelled: true }
+        if (await isCancelled(runId)) return { ok: false, output: "Cancelled by the user.", tainted, cancelled: true, calls }
+        calls.push(entry)
         const result = await execute(entry)
         if (taintsRun(entry.tool, approvalContext())) tainted = true
         pushToolExchange(inner, entry, result)
@@ -536,6 +542,7 @@ async function runAgent(runId: string) {
           ? `Subagent finished without a summary after ${inner.steps.length} lookups. Raw findings:\n${seen.join("\n---\n")}`
           : "Subagent produced no results."),
       tainted,
+      calls,
     }
   }
 
@@ -590,7 +597,7 @@ async function runAgent(runId: string) {
 
     while (state.steps.length < MAX_AGENT_TURNS) {
       if (await isCancelled(runId)) {
-        await finishRun(runId, "cancelled", { summary: plan.summary, steps: state.steps, answer: "Cancelled by the user." })
+        await finishRun(runId, "cancelled", { summary: plan.summary, steps: state.steps, answer: "Cancelled by the user.", subagents: state.subagents })
         return
       }
 
@@ -695,6 +702,9 @@ async function runAgent(runId: string) {
             emitRunEvent(runId, stepEnd(helper, { ok: result.ok, output: result.output }, helperIndex))
             if (result.tainted) state.tainted = true
             state.current = undefined
+            if (result.calls.length) {
+              state.subagents = [...(state.subagents ?? []), { label: subagentLabel(result.calls), lookups: result.calls.length }]
+            }
             pushDelegateExchange(state, turn.instruction, helper, { ok: result.ok, output: result.output })
             refreshMemory(helper, { ok: result.ok, output: result.output })
             await saveRunState(runId, state)
@@ -780,7 +790,7 @@ async function runAgent(runId: string) {
       if (requiresApproval(call.tool, call.arguments, approvalContext())) {
         const decision = await awaitApproval(runId, call, run.user_id)
         if (decision === "cancelled") {
-          await finishRun(runId, "cancelled", { summary: plan.summary, steps: state.steps, answer: "Cancelled by the user." })
+          await finishRun(runId, "cancelled", { summary: plan.summary, steps: state.steps, answer: "Cancelled by the user.", subagents: state.subagents })
           return
         }
         if (decision === "approved") {
@@ -834,6 +844,7 @@ async function runAgent(runId: string) {
       summary: plan.summary,
       steps: state.steps,
       answer: state.answer || "Agent run finished.",
+      subagents: state.subagents,
     })
     // Distill the run into a reusable blueprint for next time — fire-and-forget, never blocks
     // or fails the completed run (learnBlueprintFromRun swallows its own errors too).

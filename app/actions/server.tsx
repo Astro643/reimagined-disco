@@ -214,18 +214,20 @@ interface ResultShape {
   answer?: string
   summary?: string
   steps?: { label?: string; ok?: boolean; output?: string; detail?: string }[]
+  subagents?: { label?: string; lookups?: number }[]
   diagnosis?: { kind?: string; detail?: string }
 }
 
 function formatResult(result: unknown): string {
   const r = (result ?? {}) as ResultShape
   const steps = Array.isArray(r.steps) ? r.steps : []
+  const subs = (Array.isArray(r.subagents) ? r.subagents : []).map((s) => s.label?.trim()).filter(Boolean) as string[]
   const answer = r.answer?.trim()
   // The model's closing answer is the human-readable summary; raw tool output
   // stays in the run record, not in the chat note.
   const lines: string[] = []
   if (answer && answer !== "Agent run finished.") lines.push(answer)
-  if (steps.length) {
+  if (steps.length || subs.length) {
     if (lines.length) lines.push("")
     lines.push("What I did:")
     for (const step of steps) {
@@ -233,6 +235,7 @@ function formatResult(result: unknown): string {
       const detail = step.ok === false ? (step.output ?? step.detail ?? "") : ""
       lines.push(step.ok ? `  • ${label}` : `  • ${label} (failed)${detail ? ` — ${clip(detail, 120)}` : ""}`)
     }
+    for (const label of subs) lines.push(`  • ${label}`)
   }
   if (!lines.length) lines.push(r.summary?.trim() || "Done.")
   return lines.join("\n")
