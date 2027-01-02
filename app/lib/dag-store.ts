@@ -173,10 +173,6 @@ export async function finishRun(
   )
 }
 
-export async function touchRun(runId: string) {
-  await pool.query(`UPDATE dag_runs SET updated_at = now() WHERE id = $1`, [runId])
-}
-
 export async function requestCancel(runId: string, userId: string): Promise<boolean> {
   const result = await pool.query(
     `UPDATE dag_runs SET cancel_requested = true WHERE id = $1 AND user_id = $2 AND status = 'processing'`,

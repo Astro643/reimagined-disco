@@ -49,11 +49,3 @@ export const ic = (paths: string[], cls?: string) => (
   </svg>
 )
 
-export const AUTO_IDEAS: { icon: string[]; title: string; text: string; prompt: string }[] = [
-  { icon: ICON.code, title: "Dependency version tracker", text: "Monitor the latest stable versions of the tools your project uses.", prompt: "every Monday at 9am: check the latest stable versions of Node.js, TypeScript and React and tell me what changed" },
-  { icon: ICON.doc, title: "Tech news digest", text: "Get a short summary of the day's most important tech news.", prompt: "every day at 9am: search the web for the top tech news and summarise it in five bullets" },
-  { icon: ICON.checklist, title: "Weekly planning brief", text: "Start the week with a prioritised plan and open questions.", prompt: "every Monday at 8am: write a short plan for my week with three priorities and open questions" },
-  { icon: ICON.globe, title: "Competitor watch", text: "Track what a competitor published or changed this week.", prompt: "every Friday at 4pm: search the web for new announcements from my main competitors and summarise them" },
-  { icon: ICON.sparkle, title: "Morning briefing", text: "A quick brief on the weather, news and your day.", prompt: "every day at 7am: give me a short morning briefing with the top news and one idea to try today" },
-  { icon: ICON.clock, title: "End-of-day recap", text: "Wrap up what happened and what is still open.", prompt: "every day at 6pm: write a short end-of-day recap template I can fill in" },
-]

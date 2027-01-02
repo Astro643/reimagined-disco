@@ -303,11 +303,6 @@ function stringifySlot(value: unknown): string {
   }
 }
 
-// Resolve one slot path to a value. Missing paths resolve to "" in strings and undefined in objects.
-export function resolveSlot(path: string, scope: SlotScope): { found: boolean; value: unknown } {
-  return lookupPath(path.trim(), scope)
-}
-
 // Deep-resolve templated strings inside args. A string that is exactly one slot keeps its native
 // type (so `{{node.json}}` can supply an object); embedded slots stringify.
 export function resolveArgs(args: unknown, scope: SlotScope): unknown {

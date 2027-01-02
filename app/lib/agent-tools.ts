@@ -134,8 +134,6 @@ function buildToolGuide(plan?: "free" | "full" | "operator", without?: readonly 
   return TOOL_GUIDE_HEADER + "\n" + lines.join("\n") + TOOL_GUIDE_FOOTER;
 }
 
-export const AGENT_TOOL_GUIDE = buildToolGuide();
-
 // Added to the tool guide only when Composio is configured, so a deployment without it never offers tools it cannot run.
 export const COMPOSIO_TOOL_GUIDE = `
 - composio_search_tools: find actions in the user's connected apps (Gmail, GitHub, Google Calendar, Slack, Notion...). Arguments: query (what you want to do, max 200 characters), optional toolkit (one connected app, e.g. "gmail"). Returns exact tool slugs with their required arguments. Always search before composio_execute — never guess a slug or an argument name.

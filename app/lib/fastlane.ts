@@ -456,25 +456,6 @@ const GRAMMAR_INTENTS = ["messaging", "channel_management", "role_management", "
 // several could match; they no longer gate whether grammars run at all.
 const GRAMMAR_VOTE_FLOOR = 0.02;
 
-// Cheap Discord-cue pre-filter for the caller: text that mentions Discord
-// objects or actions gets a fast-lane attempt even when the classifier is
-// unsure or wrong. Grammars still have to parse — this only opens the door.
-const DISCORD_CUE =
-  /#|@|\b(?:discord|server|guild|channel|channels|role|roles|member|members|ban|banned|kick|unban|mod|vip|announce|message|messages|topic|nickname)\b/i;
-
-export function hasDiscordCue(prompt: string): boolean {
-  return DISCORD_CUE.test(prompt);
-}
-
-// The classifier's probability that the text is about something the grammars
-// cover — used to decide whether a fast-lane attempt is worth making at all.
-export function discordIntentSignal(intent: IntentResult): number {
-  return Math.max(
-    ...(GRAMMAR_INTENTS.map((label) => intent.probabilities[label] ?? 0)),
-    intent.label === "discord_other" ? intent.confidence : 0,
-  );
-}
-
 function parseByIntent(
   text: string,
   intent: string,

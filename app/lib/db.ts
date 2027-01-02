@@ -1003,14 +1003,6 @@ export async function peekLinkCode(code: string) {
   return rows[0] ?? null
 }
 
-// Single use: the row is deleted as it is read, so two requests can never both redeem one code.
-export async function consumeLinkCode(code: string) {
-  const rows = await select<{ guild_id: string; discord_user_id: string }>(sql`
-    DELETE FROM discord_link_codes WHERE code = ${code} AND expires_at > now() RETURNING guild_id, discord_user_id
-  `)
-  return rows[0] ?? null
-}
-
 // One server per account, one account per server. Linking a server that another account held moves it: running
 // /link there needs Manage Server, which is the proof of ownership. The delete and the insert are one transaction,
 // so a failed insert can no longer leave an account with its old link gone and no new one.
@@ -1136,18 +1128,6 @@ export async function dueSchedules(limit = 20): Promise<ScheduleRow[]> {
     SELECT id, user_id, prompt, kind, run_at, weekday, interval_minutes, tz, next_run_at, last_run_at, enabled, created_at
     FROM schedules WHERE enabled AND next_run_at <= now() ORDER BY next_run_at LIMIT ${limit}
   `) as Promise<ScheduleRow[]>
-}
-
-// Atomic claim: only the first sweeper to move next_run_at forward gets the row back,
-// so two app instances can never fire the same schedule twice.
-export async function claimSchedule(id: string, expectedNextRunAt: string | Date, newNextRunAt: Date) {
-  const rows = await select(sql`
-    UPDATE schedules
-    SET next_run_at = ${newNextRunAt.toISOString()}, last_run_at = now()
-    WHERE id = ${id} AND enabled AND next_run_at = ${expectedNextRunAt}
-    RETURNING id
-  `)
-  return rows.length > 0
 }
 
 // ---- Shared-sandbox usage (per person, per day) ----------------------------------------------------------------

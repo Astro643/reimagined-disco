@@ -225,7 +225,6 @@ export const MODE_KEY = "console_mode_v2"
 export const MODE_HINT_KEY = "console_mode_hint_v1"
 export type Popup = "" | "menu" | "usage"
 
-export const SIDE_KEY = "console_side_v1"
 export const SESSIONS_SHOWN = 6
 
 export const IDEAS_ASK = [
