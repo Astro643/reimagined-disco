@@ -18,6 +18,7 @@ import { classifyToolError } from "./error-recovery.ts"
 const requiresApproval: typeof ruleRequiresApproval = (tool, args, ctx) => APPROVALS_ENABLED && ruleRequiresApproval(tool, args, ctx)
 import { generateAgentTurn, TOOL_TOGGLES, uploadPath, type ToolToggle, MAX_AGENT_TURNS, MAX_PARALLEL_CALLS, type AgentMessage, type AgentPlan, type AgentTodos, type AgentTurn } from "./agent.ts"
 import { deriveTodos, extractFacts, mergeScratchpad } from "./run-memory.ts"
+import { learnBlueprintFromRun } from "./blueprint-learn.ts"
 import { registerRunBridge, unregisterRunBridge } from "./run-bridge.ts"
 import { emitRunEvent, seedRunEvents } from "./run-events.ts"
 import { loadRunEvents } from "./run-event-log.ts"
@@ -834,6 +835,16 @@ async function runAgent(runId: string) {
       steps: state.steps,
       answer: state.answer || "Agent run finished.",
     })
+    // Distill the run into a reusable blueprint for next time — fire-and-forget, never blocks
+    // or fails the completed run (learnBlueprintFromRun swallows its own errors too).
+    void learnBlueprintFromRun({
+      userId: run.user_id,
+      runId,
+      prompt: plan.prompt,
+      answer: state.answer,
+      messages: state.messages,
+      credits,
+    }).catch(() => {})
   } catch (error) {
     await failRun(runId, error)
   }
