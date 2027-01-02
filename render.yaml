@@ -11,10 +11,20 @@ services:
         value: production
       - key: PORT
         value: "10000"
+      # Pin the agent-model contract to the SFT'd tag-format defaults — the code
+      # defaults now target the devbox/Ouro JSON setup (localhost:8080).
+      - key: MODAL_TURN_FORMAT
+        value: tags
+      - key: MODAL_LLM_TIMEOUT_MS
+        value: "300000"
+      - key: MODAL_LLM_MAX_TOKENS
+        value: "2048"
+      - key: MODAL_LLM_TEMPERATURE
+        value: "0.7"
       # Set these in the Render dashboard. DATABASE_URL is the POOLED Prisma Postgres string
       # (postgres://...@pooled.db.prisma.io:5432/postgres?sslmode=require):
       # DATABASE_URL, BETTER_AUTH_SECRET, BETTER_AUTH_URL,
-      # MODAL_LLM_URL, MODAL_TOKEN_ID + MODAL_TOKEN_SECRET,
+      # MODAL_LLM_URL, MODAL_LLM_API_KEY, MODAL_TOKEN_ID + MODAL_TOKEN_SECRET,
       # STEEL_API_KEY, MAILEROO_API_KEY + MAILEROO_FROM,
       # DISCORD_TOKEN, DISCORD_APP_ID, DISCORD_APP_PUBLIC_KEY, AGENT_API_KEY (optional), DISCORD_GUILD_ID (optional, bearer API key only),
       # COMPOSIO_API_KEY + COMPOSIO_TOOLKITS (optional; connected apps). Keep ONE instance: live run streaming and the browser gate are in-process.

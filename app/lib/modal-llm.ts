@@ -3,7 +3,11 @@
 // agent backend: a cold start, timeout, or malformed response fails the
 // call — callers must handle the error, there is no second provider.
 //
-// MODAL_LLM_URL        — the agent model, temperature 0.7
+// MODAL_LLM_URL        — the agent model
+// MODAL_LLM_TEMPERATURE — sampling temperature (default 0.7)
+// MODAL_LLM_MAX_TOKENS  — completion cap (default 2048; thinking models need ~8192)
+// MODAL_LLM_API_KEY   — sent as Authorization: Bearer when set (required when
+//                       the endpoint is publicly exposed, e.g. Tailscale Funnel)
 // MODAL_LLM_JSON_MODE  — "off" disables response_format json_object (escape
 //                        hatch for llama-server builds that reject it)
 //
@@ -15,8 +19,12 @@
 //    or, with no tool_call, the final answer text. Tool results arrive as
 //    <tool_response>…</tool_response> inside user turns.
 
-const endpoint = () => (process.env.MODAL_LLM_URL ?? "").replace(/\/+$/, "")
-const timeoutMs = () => Number(process.env.MODAL_LLM_TIMEOUT_MS ?? 300_000)
+const endpoint = () =>
+  (process.env.MODAL_LLM_URL ?? "http://localhost:8080/v1/chat/completions").replace(/\/+$/, "")
+const timeoutMs = () => Number(process.env.MODAL_LLM_TIMEOUT_MS ?? 900_000)
+const maxTokens = () => Number(process.env.MODAL_LLM_MAX_TOKENS ?? 8192)
+const temperature = () => Number(process.env.MODAL_LLM_TEMPERATURE ?? 0.6)
+const apiKey = () => process.env.MODAL_LLM_API_KEY ?? ""
 const jsonMode = () => process.env.MODAL_LLM_JSON_MODE !== "off"
 
 export function modalLlmEnabled() {
@@ -37,11 +45,14 @@ interface ChatMessage {
 async function postChat(messages: ChatMessage[], wantJson: boolean, stop?: string[]): Promise<string> {
   const res = await fetch(endpoint(), {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: {
+      "Content-Type": "application/json",
+      ...(apiKey() ? { Authorization: `Bearer ${apiKey()}` } : {}),
+    },
     body: JSON.stringify({
       messages,
-      temperature: 0.7,
-      max_tokens: 2048,
+      temperature: temperature(),
+      max_tokens: maxTokens(),
       ...(stop?.length ? { stop } : {}),
       ...(wantJson && jsonMode() ? { response_format: { type: "json_object" } } : {}),
     }),

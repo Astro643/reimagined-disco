@@ -457,7 +457,7 @@ const TAG_DELEGATE_NOTE = `\n\nDelegation: prefer handing work to a helper agent
 
 // Turn output contract: "tags" is the SFT'd <think>/<tool_call>/<tool_response>
 // format; "json" keeps the legacy {"type":...} envelope for rollback.
-const turnFormatTags = () => (process.env.MODAL_TURN_FORMAT ?? "tags") !== "json";
+const turnFormatTags = () => (process.env.MODAL_TURN_FORMAT ?? "json") !== "json";
 
 const agentTurnTagSystem = (guide: string) => `You are Controller, a multi-turn Discord server agent.
 For each step output <think> with a short plan, then <tool_call>{"name":string,"arguments":object}</tool_call> — one call per step, or several <tool_call> blocks in the same reply when independent read-only calls can run in parallel. Tool results arrive as <tool_response>. When the task is complete or you need the user, output <think> then your answer with no tool_call.

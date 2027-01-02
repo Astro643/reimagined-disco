@@ -186,8 +186,9 @@ Single Remix 3.5.0 app: marketing site + Console (Chat, Code, Search workspace, 
   `sandbox_exec` warm the sandbox eagerly at run start (`warmRunBox`). The box
   holds no secrets.
 - Agent model: one backend (`app/lib/modal-llm.ts`, `modalGenerateJson`) — the
-  self-hosted llama-server endpoint on Modal (`MODAL_LLM_URL` + optional
-  `MODAL_LLM_TIMEOUT_MS`). Plan, turn, subagent helper loops, critic and Console
+  self-hosted llama-server endpoint (`MODAL_LLM_URL` + optional
+  `MODAL_LLM_TIMEOUT_MS`), hosted on Modal or a port-forwarded Namespace devbox
+  (`scripts/devbox-ouro.ps1` wires the latter). Plan, turn, subagent helper loops, critic and Console
   chat all go through it; there is no hosted-LLM fallback. All llama-server calls send
   `response_format: json_object` unless `MODAL_LLM_JSON_MODE=off`. Eligible saved automations can bypass model planning; other requests that reach the planner go
   to the model. The old Discord fast lane is retired (the on-device agent was
