@@ -33,6 +33,10 @@ export const SLOW_POLL_MS = 10_000
 export const SESSION_RETRY_MS = 30_000
 export const GIVE_UP_MS = 26 * 60 * 60 * 1000
 export const SLOW_API_MS = 45_000
+// Console chat waits on a full model reply synchronously; thinking models on
+// CPU can take several minutes, so it gets the same budget as the server-side
+// LLM timeout instead of the normal slow-API window.
+export const CHAT_API_MS = 900_000
 // With a healthy event stream the status endpoint is only a safety net, so ask it rarely.
 export const STREAM_SAFETY_POLL_MS = 30_000
 export const STREAM_RETRY_MS = 5_000

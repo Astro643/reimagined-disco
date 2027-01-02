@@ -11,7 +11,7 @@ import {
   CHAT_ID_KEY, CHAT_KEY, STORAGE_CHOICE_KEY, CHAT_OWNER_KEY, CONSENT_KEY, FINAL, GIVE_UP_MS,
   GUEST_FREE, GUEST_IDEAS, IDEAS_ASK, IDEAS_DISCORD, IDEAS_TASK, LABELS, LEGACY_KEYS, MAX_ATTACH,
   MAX_CHAT_ITEMS, MAX_ITEMS, MODE_HINT_KEY, MODE_KEY, POLL_MS, SESSIONS_SHOWN,
-  SLOW_API_MS, SLOW_POLL_MS, STORE_KEY,
+  CHAT_API_MS, SLOW_API_MS, SLOW_POLL_MS, STORE_KEY,
   STREAM_RETRY_MS, STREAM_SAFETY_POLL_MS, SESSION_RETRY_MS, TOOLS_KEY, centsMoney, connectorBlurb,
   fmtSize, humanize, mergeRunStep, scheduleWhen, splitInterval, UNIT_MINUTES, DAY_LABELS, stamp,
   type Attachment, type ChatMsg, type ConnectorItem, type ConsoleViewer, type CreditInfo,
@@ -1052,7 +1052,7 @@ export const Console = clientEntry(import.meta.url, function Console(handle: Han
           ...(equipped ? { skill: equipped } : {}),
           ...(isGuest ? { consent: consent === "accepted" ? "accepted" : "rejected" } : {}),
         },
-        timeout: SLOW_API_MS,
+        timeout: CHAT_API_MS,
         signal: handle.signal,
       })
       if (isGuest && r.status === 429 && r.data.code === "GUEST_LIMIT") {
